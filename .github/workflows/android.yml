@@ -67,10 +67,18 @@ jobs:
           keyPassword=$KEY_PASSWORD
           EOF
 
-      - name: Build release APK
+      - name: Build release APK (tag)
+        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           flutter build apk --release \
             --build-name="${GIT_TAG#v}" \
+            --build-number="$BUILD_NUMBER" \
+            --dart-define=DEVIANTART_CLIENT_ID="$CLIENT_ID"
+
+      - name: Build release APK (branch)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          flutter build apk --release \
             --build-number="$BUILD_NUMBER" \
             --dart-define=DEVIANTART_CLIENT_ID="$CLIENT_ID"
 
