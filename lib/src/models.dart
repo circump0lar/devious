@@ -122,11 +122,13 @@ class Deviation {
   const Deviation({
     required this.id,
     required this.title,
+    this.type,
     this.url,
     this.categoryPath,
     this.author,
     this.comments = 0,
     this.favourites = 0,
+    this.views = 0,
     this.publishedTime,
     this.isMature = false,
     this.isDownloadable = false,
@@ -140,11 +142,15 @@ class Deviation {
 
   final String id;
   final String title;
+
+  /// `image`, `literature`, `journal`, `status`, `collection`…
+  final String? type;
   final String? url;
   final String? categoryPath;
   final DeviationAuthor? author;
   final int comments;
   final int favourites;
+  final int views;
   final String? publishedTime;
   final bool isMature;
   final bool isDownloadable;
@@ -172,11 +178,13 @@ class Deviation {
     return Deviation(
       id: id,
       title: _string(json['title']) ?? 'Sans titre',
+      type: _string(json['type']),
       url: _string(json['url']),
       categoryPath: _string(json['category_path']),
       author: DeviationAuthor.tryParse(json['author']),
       comments: stats is Map ? _int(stats['comments']) : 0,
       favourites: stats is Map ? _int(stats['favourites']) : 0,
+      views: stats is Map ? _int(stats['views']) : 0,
       publishedTime: _string(json['published_time']),
       isMature: _bool(json['is_mature']),
       isDownloadable: _bool(json['is_downloadable']),
@@ -200,4 +208,188 @@ class DeviationPage {
   final List<Deviation> items;
   final bool hasMore;
   final int nextOffset;
+}
+
+/// Dossier de galerie ou de collection.
+class FolderSummary {
+  const FolderSummary({
+    required this.id,
+    required this.name,
+    this.size = 0,
+  });
+
+  final String id;
+  final String name;
+  final int size;
+
+  static FolderSummary? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final id = _string(json['folderid']) ?? _string(json['id']);
+    if (id == null) return null;
+    return FolderSummary(
+      id: id,
+      name: _string(json['name']) ?? id,
+      size: _int(json['size']),
+    );
+  }
+}
+
+class UserSummary {
+  const UserSummary({
+    required this.username,
+    this.userId = '',
+    this.userIcon = '',
+    this.isWatching = false,
+    this.tagline,
+  });
+
+  final String username;
+  final String userId;
+  final String userIcon;
+  final bool isWatching;
+  final String? tagline;
+
+  static UserSummary? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final username = _string(json['username']);
+    if (username == null) return null;
+    return UserSummary(
+      username: username,
+      userId: _string(json['userid']) ?? '',
+      userIcon: _string(json['usericon']) ?? '',
+      isWatching: _bool(json['is_watching']),
+      tagline: _string(json['tagline']),
+    );
+  }
+}
+
+class ProfileSummary {
+  const ProfileSummary({
+    required this.username,
+    this.userIcon = '',
+    this.realName,
+    this.tagline,
+    this.bio,
+    this.location,
+    this.website,
+    this.joined,
+    this.watchers = 0,
+    this.friends = 0,
+    this.isWatching = false,
+  });
+
+  final String username;
+  final String userIcon;
+  final String? realName;
+  final String? tagline;
+  final String? bio;
+  final String? location;
+  final String? website;
+  final String? joined;
+  final int watchers;
+  final int friends;
+  final bool isWatching;
+
+  static ProfileSummary? tryParse(Object? payload) {
+    if (payload is! Map) return null;
+    final user = payload['user'] is Map ? payload['user'] as Map : payload;
+    final username = _string(user['username']);
+    if (username == null) return null;
+
+    final stats = payload['stats'] is Map ? payload['stats'] as Map : const {};
+    final details =
+        user['details'] is Map ? user['details'] as Map : const {};
+
+    return ProfileSummary(
+      username: username,
+      userIcon: _string(user['usericon']) ?? '',
+      realName: _string(user['real_name']),
+      tagline: _string(user['tagline']),
+      bio: _string(user['bio']),
+      location: _string(user['location']),
+      website: _string(user['website']) ?? _string(details['website']),
+      joined: _string(user['joindate']) ?? _string(details['joindate']),
+      watchers: _int(stats['watchers']),
+      friends: _int(stats['friends']),
+      isWatching: _bool(user['is_watching']),
+    );
+  }
+}
+
+class CommentSummary {
+  const CommentSummary({
+    required this.id,
+    required this.body,
+    this.author,
+    this.date,
+    this.replies = const [],
+  });
+
+  final String id;
+  final String body;
+  final DeviationAuthor? author;
+  final String? date;
+  final List<CommentSummary> replies;
+
+  static CommentSummary? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final id = _string(json['commentid']);
+    if (id == null) return null;
+    final rawReplies = json['replies'];
+    final replies = rawReplies is List
+        ? rawReplies
+            .map(CommentSummary.tryParse)
+            .whereType<CommentSummary>()
+            .toList(growable: false)
+        : const <CommentSummary>[];
+    return CommentSummary(
+      id: id,
+      body: _string(json['body']) ?? '',
+      author: DeviationAuthor.tryParse(json['author']),
+      date: _string(json['datetime']) ?? _string(json['posted']),
+      replies: replies,
+    );
+  }
+}
+
+class MessageSummary {
+  const MessageSummary({
+    required this.id,
+    required this.kind,
+    this.subject,
+    this.body,
+    this.author,
+    this.date,
+    this.isNew = false,
+  });
+
+  final String id;
+  final String kind;
+  final String? subject;
+  final String? body;
+  final String? author;
+  final String? date;
+  final bool isNew;
+
+  static MessageSummary? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final id = _string(json['messageid']) ??
+        _string(json['stackid']) ??
+        _string(json['id']);
+    if (id == null) return null;
+
+    final author = json['author'] is Map
+        ? json['author'] as Map
+        : (json['from'] is Map ? json['from'] as Map : null);
+
+    return MessageSummary(
+      id: id,
+      kind: _string(json['type']) ?? '',
+      subject: _string(json['subject']) ?? _string(json['title']),
+      body: _string(json['body']) ?? _string(json['excerpt']),
+      author: author == null ? null : _string(author['username']),
+      date: _string(json['datetime']) ?? _string(json['posted']),
+      isNew: _bool(json['is_new']) || _bool(json['new']),
+    );
+  }
 }

@@ -41,16 +41,29 @@ String? buildMediaUrl(
   return null;
 }
 
-String? _largestThumb(Deviation deviation) {
-  if (deviation.thumbs.isEmpty) return null;
-  final best = deviation.thumbs.reduce(
-    (widest, thumb) => thumb.width > widest.width ? thumb : widest,
+String? _thumb(Deviation deviation, {required bool largest}) {
+  final usable = deviation.thumbs
+      .where((thumb) => thumb.src.isNotEmpty && thumb.width >= 0)
+      .toList(growable: false);
+  if (usable.isEmpty) return null;
+  final best = usable.reduce(
+    (a, b) => largest
+        ? (b.width > a.width ? b : a)
+        : (b.width < a.width ? b : a),
   );
-  return best.src.isEmpty ? null : best.src;
+  return best.src;
 }
 
-/// Meilleure URL disponible : `full` pour la vue détail, `thumb` pour la grille.
-String? deviationImageUrl(Deviation deviation, {bool full = false}) {
+/// Meilleure URL disponible.
+///
+/// - `full` : vue détail (fullview → content → preview → social).
+/// - `small` : vignette la plus légère, pour l'économiseur de données.
+/// - défaut : la plus grande vignette, pour la grille.
+String? deviationImageUrl(
+  Deviation deviation, {
+  bool full = false,
+  bool small = false,
+}) {
   if (full) {
     final fromMedia = buildMediaUrl(deviation.media, const ['fullview', 'original']);
     if (fromMedia != null) return fromMedia;
@@ -68,7 +81,17 @@ String? deviationImageUrl(Deviation deviation, {bool full = false}) {
     if (socialSrc != null && socialSrc.isNotEmpty) return socialSrc;
   }
 
-  final thumb = _largestThumb(deviation);
+  if (small) {
+    final thumb = _thumb(deviation, largest: false);
+    if (thumb != null) return thumb;
+    final previewSrc = deviation.preview?.src;
+    if (previewSrc != null && previewSrc.isNotEmpty) return previewSrc;
+    final contentSrc = deviation.content?.src;
+    if (contentSrc != null && contentSrc.isNotEmpty) return contentSrc;
+    return buildMediaUrl(deviation.media, const ['preview', 'fullview']);
+  }
+
+  final thumb = _thumb(deviation, largest: true);
   if (thumb != null) return thumb;
 
   final previewSrc = deviation.preview?.src;

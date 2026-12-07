@@ -1,7 +1,7 @@
 name: devious
 description: "Client Android non officiel pour DeviantArt (API publique, OAuth 2.1 PKCE)."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+1
 
 environment:
   sdk: ^3.14.0
@@ -18,6 +18,8 @@ dependencies:
   crypto: ^3.0.8
   url_launcher: ^6.3.3
   gal: ^3.0.1
+  shared_preferences: ^2.5.6
+  path_provider: ^2.1.6
 
 dev_dependencies:
   flutter_test:

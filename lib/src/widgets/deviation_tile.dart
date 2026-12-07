@@ -1,19 +1,67 @@
+import 'dart:ui' as ui;
+
 import 'package:material_ui/material_ui.dart';
 
+import '../app_scope.dart';
 import '../format.dart';
+import '../i18n.dart';
 import '../media.dart';
 import '../models.dart';
+import 'cached_image.dart';
 
 class DeviationTile extends StatelessWidget {
-  const DeviationTile({super.key, required this.deviation, required this.onTap});
+  const DeviationTile({
+    super.key,
+    required this.deviation,
+    required this.onTap,
+    this.cache = true,
+    this.small = false,
+    this.overlay,
+  });
 
   final Deviation deviation;
   final VoidCallback onTap;
+  final bool cache;
+  final bool small;
+  final Widget? overlay;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final uri = deviationImageUrl(deviation);
+    final settings = AppScope.of(context).settings;
+    final uri = deviationImageUrl(deviation, small: small);
+    final obscure = deviation.isMature && settings.matureWarning;
+
+    Widget image = uri == null
+        ? ColoredBox(color: scheme.surfaceContainerHighest)
+        : CachedImage(url: uri, fit: BoxFit.cover, cache: cache);
+
+    if (obscure) {
+      image = Stack(
+        fit: StackFit.expand,
+        children: [
+          ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+            child: image,
+          ),
+          ColoredBox(color: scheme.surface.withValues(alpha: 0.35)),
+          Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.visibility_off_outlined, color: scheme.onSurface),
+                const SizedBox(height: 4),
+                Text(
+                  context.t('detail.mature'),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
 
     return Card(
       child: InkWell(
@@ -22,32 +70,37 @@ class DeviationTile extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
-              child: uri == null
-                  ? ColoredBox(color: scheme.surfaceContainerHighest)
-                  : Image.network(
-                      uri,
-                      fit: BoxFit.cover,
-                      loadingBuilder: (context, child, progress) {
-                        if (progress == null) return child;
-                        return ColoredBox(
-                          color: scheme.surfaceContainerHighest,
-                          child: const Center(
-                            child: SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  image,
+                  if (overlay != null)
+                    Positioned(top: 4, right: 4, child: overlay!),
+                  if (deviation.isMature && !obscure)
+                    Positioned(
+                      top: 6,
+                      left: 6,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: scheme.scrim.withValues(alpha: 0.6),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
                           ),
-                        );
-                      },
-                      errorBuilder: (context, error, stack) => ColoredBox(
-                        color: scheme.surfaceContainerHighest,
-                        child: Icon(
-                          Icons.broken_image_outlined,
-                          color: scheme.onSurfaceVariant,
+                          child: Text(
+                            '18+',
+                            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                  color: scheme.onInverseSurface,
+                                ),
+                          ),
                         ),
                       ),
                     ),
+                ],
+              ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),

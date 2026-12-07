@@ -1,12 +1,20 @@
 import 'package:material_ui/material_ui.dart';
 
 /// Vert DeviantArt, utilisé seulement quand le système ne fournit pas de
-/// couleurs dynamiques (Android < 12, desktop, web).
+/// couleurs dynamiques ou quand l'utilisateur les désactive.
 const seedColor = Color(0xFF05CC47);
 
-ThemeData buildTheme(ColorScheme? dynamicScheme, {required Brightness brightness}) {
-  final scheme = dynamicScheme ??
-      ColorScheme.fromSeed(seedColor: seedColor, brightness: brightness);
+ThemeData buildTheme(
+  ColorScheme? dynamicScheme, {
+  required Brightness brightness,
+  Color? seed,
+  bool useDynamic = true,
+}) {
+  final scheme = (useDynamic ? dynamicScheme : null) ??
+      ColorScheme.fromSeed(
+        seedColor: seed ?? seedColor,
+        brightness: brightness,
+      );
 
   return ThemeData(
     colorScheme: scheme,
@@ -23,5 +31,9 @@ ThemeData buildTheme(ColorScheme? dynamicScheme, {required Brightness brightness
       elevation: 0,
       color: scheme.surfaceContainerLow,
     ),
+    listTileTheme: const ListTileThemeData(
+      leadingAndTrailingTextStyle: TextStyle(fontSize: 12),
+    ),
+    chipTheme: const ChipThemeData(showCheckmark: false),
   );
 }

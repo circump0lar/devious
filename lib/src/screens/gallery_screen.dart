@@ -1,10 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../app_scope.dart';
+import '../i18n.dart';
 import '../models.dart';
-import '../widgets/deviation_grid.dart';
+import '../widgets/deviation_feed_view.dart';
 
-/// Galerie d'un deviant (`/gallery/all`).
+/// Galerie d'un deviant (`/gallery/all`) avec ses dossiers.
 class GalleryScreen extends StatefulWidget {
   const GalleryScreen({super.key, this.username});
 
@@ -16,107 +17,91 @@ class GalleryScreen extends StatefulWidget {
 }
 
 class _GalleryScreenState extends State<GalleryScreen> {
-  static const _pageSize = 24;
-
-  final ScrollController _controller = ScrollController();
-
-  List<Deviation> _items = const [];
-  bool _hasMore = true;
-  int _nextOffset = 0;
-  bool _loading = true;
-  bool _loadingMore = false;
-  String? _error;
-  int _requestId = 0;
+  List<FolderSummary> _folders = const [];
+  String? _folderId;
 
   @override
   void initState() {
     super.initState();
-    _controller.addListener(_onScroll);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load(reset: true));
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadFolders());
   }
 
-  @override
-  void dispose() {
-    _controller.removeListener(_onScroll);
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _onScroll() {
-    if (!_controller.hasClients) return;
-    final position = _controller.position;
-    if (position.pixels >= position.maxScrollExtent - 600) {
-      _load(reset: false);
-    }
-  }
-
-  Future<void> _load({required bool reset}) async {
-    if (!reset && (_loadingMore || _loading || !_hasMore)) return;
-
-    final id = ++_requestId;
-    if (reset) {
-      setState(() {
-        _loading = true;
-        _error = null;
-      });
-    } else {
-      _loadingMore = true;
-    }
-
+  Future<void> _loadFolders() async {
     final scope = AppScope.of(context);
     try {
       final token = await scope.auth.accessToken();
-      final page = await scope.api.gallery(
+      final folders = await scope.api.galleryFolders(widget.username, token: token);
+      if (!mounted) return;
+      setState(() => _folders = folders);
+    } on Exception {
+      // Sans dossiers, la vue « Tout » suffit.
+    }
+  }
+
+  Future<DeviationPage> _load(int offset, int limit) async {
+    final scope = AppScope.of(context);
+    final token = await scope.auth.accessToken();
+    final mature = scope.settings.matureContent;
+    final folderId = _folderId;
+
+    if (folderId == null) {
+      return scope.api.gallery(
         widget.username,
         token: token,
-        offset: reset ? 0 : _nextOffset,
-        limit: _pageSize,
+        offset: offset,
+        limit: limit,
+        mature: mature,
       );
-      if (!mounted || id != _requestId) return;
-
-      setState(() {
-        _items = reset ? page.items : [..._items, ...page.items];
-        _nextOffset = page.nextOffset;
-        _hasMore = page.hasMore;
-        _loading = false;
-        _error = null;
-      });
-    } on Exception catch (error) {
-      if (!mounted || id != _requestId) return;
-      setState(() {
-        _loading = false;
-        _error = error.toString();
-      });
-    } finally {
-      _loadingMore = false;
     }
+    return scope.api.galleryFolder(
+      folderId,
+      username: widget.username,
+      token: token,
+      offset: offset,
+      limit: limit,
+      mature: mature,
+    );
+  }
+
+  Widget? _header() {
+    if (_folders.isEmpty) return null;
+    return SizedBox(
+      height: 40,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: _folders.length + 1,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final folder = index == 0 ? null : _folders[index - 1];
+          return ChoiceChip(
+            label: Text(
+              folder == null
+                  ? context.t('gallery.all')
+                  : (folder.size > 0 ? '${folder.name} · ${folder.size}' : folder.name),
+            ),
+            selected: folder?.id == _folderId,
+            onSelected: (_) => setState(() => _folderId = folder?.id),
+          );
+        },
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.username == null ? 'Ma galerie' : widget.username!),
+        title: Text(
+          widget.username == null
+              ? context.t('nav.gallery')
+              : widget.username!,
+        ),
       ),
-      body: DeviationGrid(
-        items: _items,
-        controller: _controller,
-        onRefresh: () => _load(reset: true),
-        footer: _loadingMore
-            ? const Padding(
-                padding: EdgeInsets.only(top: 12),
-                child: SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              )
-            : null,
-        empty: _loading
-            ? const CircularProgressIndicator()
-            : _error != null
-                ? Text(_error!, textAlign: TextAlign.center)
-                : const Text('Galerie vide.', textAlign: TextAlign.center),
+      body: DeviationFeedView(
+        key: ValueKey('gallery-${widget.username ?? 'me'}-${_folderId ?? 'all'}'),
+        loader: _load,
+        header: _header(),
+        emptyText: context.t('gallery.empty'),
       ),
     );
   }

@@ -1,8 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../app_scope.dart';
+import '../i18n.dart';
 import '../models.dart';
-import '../widgets/deviation_grid.dart';
+import '../widgets/deviation_feed_view.dart';
 
 class TagScreen extends StatefulWidget {
   const TagScreen({super.key});
@@ -12,147 +13,147 @@ class TagScreen extends StatefulWidget {
 }
 
 class _TagScreenState extends State<TagScreen> {
-  static const _pageSize = 24;
-
   final TextEditingController _input = TextEditingController();
-  final ScrollController _controller = ScrollController();
 
   String _tag = '';
-  List<Deviation> _items = const [];
-  bool _hasMore = true;
-  int _nextOffset = 0;
-  bool _loading = false;
-  bool _loadingMore = false;
-  String? _error;
-  int _requestId = 0;
 
   @override
   void initState() {
     super.initState();
-    _controller.addListener(_onScroll);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final history = AppScope.of(context).settings.tagHistory;
+      if (history.isEmpty) return;
+      setState(() {
+        _tag = history.first;
+        _input.text = history.first;
+      });
+    });
   }
 
   @override
   void dispose() {
     _input.dispose();
-    _controller.removeListener(_onScroll);
-    _controller.dispose();
     super.dispose();
   }
 
-  void _onScroll() {
-    if (!_controller.hasClients) return;
-    final position = _controller.position;
-    if (position.pixels >= position.maxScrollExtent - 600) {
-      _load(reset: false);
-    }
-  }
-
-  Future<void> _search(String raw) async {
-    final tag = raw.trim().replaceFirst(RegExp(r'^#'), '');
+  void _search(String raw) {
+    final tag = raw.trim().replaceFirst(RegExp(r'^#'), '').toLowerCase();
     if (tag.isEmpty) return;
+    AppScope.of(context).settings.rememberTag(tag);
     setState(() {
       _tag = tag;
-      _items = const [];
-      _nextOffset = 0;
-      _hasMore = true;
+      _input.text = tag;
     });
-    await _load(reset: true);
   }
 
-  Future<void> _load({required bool reset}) async {
-    if (_tag.isEmpty) return;
-    if (!reset && (_loadingMore || _loading || !_hasMore)) return;
-
-    final id = ++_requestId;
-    setState(() {
-      _loading = true;
-      if (reset) _error = null;
-    });
-
+  Future<DeviationPage> _load(int offset, int limit) async {
     final scope = AppScope.of(context);
-    try {
-      final token = await scope.auth.accessToken();
-      final page = await scope.api.browseTag(
-        _tag,
-        token: token,
-        offset: reset ? 0 : _nextOffset,
-        limit: _pageSize,
-      );
-      if (!mounted || id != _requestId) return;
+    final token = await scope.auth.accessToken();
+    return scope.api.browseTag(
+      _tag,
+      token: token,
+      offset: offset,
+      limit: limit,
+      mature: scope.settings.matureContent,
+    );
+  }
 
-      setState(() {
-        _items = reset ? page.items : [..._items, ...page.items];
-        _nextOffset = page.nextOffset;
-        _hasMore = page.hasMore;
-        _loading = false;
-        _error = null;
-      });
-    } on Exception catch (error) {
-      if (!mounted || id != _requestId) return;
-      setState(() {
-        _loading = false;
-        _error = error.toString();
-      });
-    } finally {
-      _loadingMore = false;
-    }
+  Widget _header() {
+    final settings = AppScope.of(context).settings;
+    final history = settings.tagHistory;
+    final theme = Theme.of(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextField(
+          controller: _input,
+          textInputAction: TextInputAction.search,
+          autocorrect: false,
+          onSubmitted: _search,
+          decoration: InputDecoration(
+            hintText: context.t('tag.hint'),
+            prefixIcon: const Icon(Icons.search),
+            suffixIcon: IconButton(
+              icon: const Icon(Icons.arrow_forward),
+              onPressed: () => _search(_input.text),
+            ),
+            border: const OutlineInputBorder(),
+            isDense: true,
+          ),
+        ),
+        if (history.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Text(
+                context.t('tag.history'),
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const Spacer(),
+              TextButton(
+                onPressed: settings.clearTagHistory,
+                child: Text(context.t('tag.clear')),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final tag in history)
+                InputChip(
+                  label: Text(tag),
+                  onPressed: () => _search(tag),
+                  onDeleted: () => settings.forgetTag(tag),
+                ),
+            ],
+          ),
+        ],
+        if (_tag.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Text(
+              '#$_tag',
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return DeviationGrid(
-      items: _items,
-      controller: _controller,
-      header: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          TextField(
-            controller: _input,
-            textInputAction: TextInputAction.search,
-            autocorrect: false,
-            onSubmitted: _search,
-            decoration: InputDecoration(
-              hintText: 'digital painting, cosplay, pixelart…',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: IconButton(
-                icon: const Icon(Icons.arrow_forward),
-                onPressed: () => _search(_input.text),
-              ),
-              border: const OutlineInputBorder(),
-              isDense: true,
-            ),
-          ),
-          if (_tag.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                '#$_tag · ${_items.length} résultat${_items.length > 1 ? 's' : ''}',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-              ),
-            ),
-        ],
-      ),
-      footer: _loadingMore
-          ? const Padding(
-              padding: EdgeInsets.only(top: 12),
-              child: SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            )
-          : null,
-      empty: _loading
-          ? const CircularProgressIndicator()
-          : _error != null
-              ? Text(_error!, textAlign: TextAlign.center)
-              : const Text(
-                  'Cherche un tag pour parcourir ses deviations.',
-                  textAlign: TextAlign.center,
+    return Scaffold(
+      appBar: AppBar(title: Text(context.t('nav.tags'))),
+      body: _tag.isEmpty
+          ? ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                _header(),
+                const SizedBox(height: 40),
+                Center(
+                  child: Text(
+                    context.t('tag.empty'),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                  ),
                 ),
+              ],
+            )
+          : DeviationFeedView(
+              key: ValueKey(_tag),
+              loader: _load,
+              header: _header(),
+              emptyText: context.t('state.empty'),
+            ),
     );
   }
 }

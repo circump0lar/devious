@@ -1,19 +1,41 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../app_scope.dart';
+import '../i18n.dart';
 import '../models.dart';
-import '../widgets/deviation_grid.dart';
+import '../widgets/deviation_feed_view.dart';
 
-enum FeedKind {
-  watched('Abonnements', 'deviantsyouwatch'),
-  home('Accueil', 'home'),
-  newest('Nouveautés', 'newest'),
-  popular('Populaires', 'popular');
+enum FeedSection {
+  home('home', 'feed.home'),
+  watched('deviantsyouwatch', 'feed.watched'),
+  newest('newest', 'feed.newest'),
+  popular('popular', 'feed.popular'),
+  daily('dailydeviations', 'feed.daily');
 
-  const FeedKind(this.label, this.path);
+  const FeedSection(this.path, this.labelKey);
 
-  final String label;
   final String path;
+  final String labelKey;
+}
+
+enum TypeFilter {
+  all('filter.all', null),
+  art('filter.image', {'image', 'gif', 'flash'}),
+  literature('filter.literature', {'literature'}),
+  journal('filter.journal', {'journal', 'status'});
+
+  const TypeFilter(this.labelKey, this.types);
+
+  final String labelKey;
+  final Set<String>? types;
+
+  bool matches(Deviation deviation) {
+    final types = this.types;
+    if (types == null) return true;
+    final type = deviation.type;
+    if (type == null) return types.contains('image');
+    return types.contains(type);
+  }
 }
 
 class FeedScreen extends StatefulWidget {
@@ -24,126 +46,109 @@ class FeedScreen extends StatefulWidget {
 }
 
 class _FeedScreenState extends State<FeedScreen> {
-  static const _pageSize = 24;
+  FeedSection _section = FeedSection.home;
+  TypeFilter _filter = TypeFilter.all;
 
-  final ScrollController _controller = ScrollController();
-
-  FeedKind _kind = FeedKind.watched;
-  List<Deviation> _items = const [];
-  bool _hasMore = true;
-  int _nextOffset = 0;
-  bool _loading = true;
-  bool _loadingMore = false;
-  String? _error;
-  int _requestId = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller.addListener(_onScroll);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load(reset: true));
-  }
-
-  @override
-  void dispose() {
-    _controller.removeListener(_onScroll);
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _onScroll() {
-    if (!_controller.hasClients) return;
-    final position = _controller.position;
-    if (position.pixels >= position.maxScrollExtent - 600) {
-      _load(reset: false);
-    }
-  }
-
-  Future<void> _load({required bool reset}) async {
-    if (!reset && (_loadingMore || _loading || !_hasMore)) return;
-
-    final id = ++_requestId;
-    if (reset) {
-      setState(() {
-        _loading = true;
-        _error = null;
-      });
-    } else {
-      _loadingMore = true;
-    }
-
+  Future<DeviationPage> _load(int offset, int limit) async {
     final scope = AppScope.of(context);
-    try {
-      final token = await scope.auth.accessToken();
-      final page = await scope.api.browse(
-        _kind.path,
-        token: token,
-        offset: reset ? 0 : _nextOffset,
-        limit: _pageSize,
-      );
-      if (!mounted || id != _requestId) return;
+    final token = await scope.auth.accessToken();
+    final mature = scope.settings.matureContent;
 
-      setState(() {
-        _items = reset ? page.items : [..._items, ...page.items];
-        _nextOffset = page.nextOffset;
-        _hasMore = page.hasMore;
-        _loading = false;
-        _error = null;
-      });
-    } on Exception catch (error) {
-      if (!mounted || id != _requestId) return;
-      setState(() {
-        _loading = false;
-        _error = error.toString();
-      });
-    } finally {
-      _loadingMore = false;
+    final type = _filter.types;
+    if (type == null) {
+      return scope.api.browse(
+        _section.path,
+        token: token,
+        offset: offset,
+        limit: limit,
+        mature: mature,
+      );
     }
+
+    // Filtrage côté client : on enchaîne les pages tant qu'aucune deviation
+    // du type demandé n'apparaît.
+    var page = await scope.api.browse(
+      _section.path,
+      token: token,
+      offset: offset,
+      limit: limit,
+      mature: mature,
+    );
+    final items = page.items.where(_filter.matches).toList();
+    var nextOffset = page.nextOffset;
+    var hasMore = page.hasMore;
+    var attempts = 0;
+
+    while (items.isEmpty && hasMore && attempts < 4) {
+      attempts += 1;
+      page = await scope.api.browse(
+        _section.path,
+        token: token,
+        offset: nextOffset,
+        limit: limit,
+        mature: mature,
+      );
+      items.addAll(page.items.where(_filter.matches));
+      nextOffset = page.nextOffset;
+      hasMore = page.hasMore;
+    }
+
+    return DeviationPage(
+      items: items,
+      hasMore: hasMore,
+      nextOffset: nextOffset,
+    );
+  }
+
+  Widget _header() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 40,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: FeedSection.values.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (context, index) {
+              final section = FeedSection.values[index];
+              return ChoiceChip(
+                label: Text(context.t(section.labelKey)),
+                selected: _section == section,
+                onSelected: (_) => setState(() => _section = section),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 6),
+        SizedBox(
+          height: 36,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: TypeFilter.values.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 6),
+            itemBuilder: (context, index) {
+              final filter = TypeFilter.values[index];
+              return FilterChip(
+                label: Text(context.t(filter.labelKey)),
+                selected: _filter == filter,
+                visualDensity: VisualDensity.compact,
+                onSelected: (_) => setState(() => _filter = filter),
+              );
+            },
+          ),
+        ),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return DeviationGrid(
-      items: _items,
-      controller: _controller,
-      onRefresh: () => _load(reset: true),
-      header: Wrap(
-        spacing: 8,
-        children: [
-          SegmentedButton<FeedKind>(
-            segments: [
-              for (final kind in FeedKind.values)
-                ButtonSegment(value: kind, label: Text(kind.label)),
-            ],
-            selected: {_kind},
-            showSelectedIcon: false,
-            onSelectionChanged: (selection) {
-              setState(() {
-                _kind = selection.first;
-                _items = const [];
-                _nextOffset = 0;
-                _hasMore = true;
-              });
-              _load(reset: true);
-            },
-          ),
-        ],
-      ),
-      footer: _loadingMore
-          ? const Padding(
-              padding: EdgeInsets.only(top: 12),
-              child: SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            )
-          : null,
-      empty: _loading
-          ? const CircularProgressIndicator()
-          : _error != null
-              ? Text(_error!, textAlign: TextAlign.center)
-              : const Text('Rien à afficher ici.'),
+    return DeviationFeedView(
+      key: ValueKey('${_section.name}-${_filter.name}'),
+      loader: _load,
+      header: _header(),
+      showEnd: true,
     );
   }
 }

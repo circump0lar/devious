@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 import 'models.dart';
 
 const apiBase = 'https://www.deviantart.com/api/v1/oauth2';
-const userAgent = 'Devious/1.0 (Android; third-party DeviantArt client)';
+const userAgent = 'Devious/1.1 (Android; third-party DeviantArt client)';
 
 class ApiException implements Exception {
   ApiException(this.message, [this.status = 0]);
@@ -96,11 +96,25 @@ class DeviantArtApi {
     return _decode(response);
   }
 
+  Future<Map<String, dynamic>> _delete(String path, String token) async {
+    final http.Response response;
+    try {
+      response = await _client.delete(
+        Uri.parse('$apiBase$path'),
+        headers: _headers(token),
+      );
+    } on Exception {
+      throw ApiException('Impossible de joindre DeviantArt. Vérifie ta connexion.');
+    }
+    return _decode(response);
+  }
+
+  static List<T> _list<T>(Object? raw, T? Function(Object?) parse) => raw is List
+      ? raw.map(parse).whereType<T>().toList(growable: false)
+      : const [];
+
   DeviationPage _page(Map<String, dynamic> payload) {
-    final rawResults = payload['results'];
-    final items = rawResults is List
-        ? rawResults.map(Deviation.tryParse).whereType<Deviation>().toList(growable: false)
-        : const <Deviation>[];
+    final items = _list(payload['results'], Deviation.tryParse);
     final nextOffset = payload['next_offset'];
 
     return DeviationPage(
@@ -110,15 +124,29 @@ class DeviantArtApi {
     );
   }
 
+  Map<String, String> _paging(
+    int offset,
+    int limit, {
+    bool? mature,
+  }) =>
+      {
+        'offset': '$offset',
+        'limit': '$limit',
+        if (mature != null) 'mature_content': mature ? 'true' : 'false',
+      };
+
+  // --- flux ---------------------------------------------------------------
+
   Future<DeviationPage> browse(
     String kind, {
     required String token,
     int offset = 0,
     int limit = 24,
+    bool mature = false,
   }) async {
     final payload = await _get(
       '/browse/$kind',
-      {'offset': '$offset', 'limit': '$limit'},
+      _paging(offset, limit, mature: mature),
       token,
     );
     return _page(payload);
@@ -129,18 +157,26 @@ class DeviantArtApi {
     required String token,
     int offset = 0,
     int limit = 24,
+    bool mature = false,
   }) =>
-      browse('deviantsyouwatch', token: token, offset: offset, limit: limit);
+      browse(
+        'deviantsyouwatch',
+        token: token,
+        offset: offset,
+        limit: limit,
+        mature: mature,
+      );
 
   Future<DeviationPage> browseTag(
     String tag, {
     required String token,
     int offset = 0,
     int limit = 24,
+    bool mature = false,
   }) async {
     final payload = await _get(
       '/browse/tags',
-      {'tag': tag, 'offset': '$offset', 'limit': '$limit'},
+      {'tag': tag, ..._paging(offset, limit, mature: mature)},
       token,
     );
     return _page(payload);
@@ -152,19 +188,141 @@ class DeviantArtApi {
     required String token,
     int offset = 0,
     int limit = 24,
+    bool mature = false,
   }) async {
     final payload = await _get(
       '/gallery/all',
       {
         if (username != null && username.isNotEmpty) 'username': username,
-        'offset': '$offset',
-        'limit': '$limit',
-        'mature_content': 'true',
+        ..._paging(offset, limit, mature: mature),
       },
       token,
     );
     return _page(payload);
   }
+
+  Future<DeviationPage> galleryFolder(
+    String folderId, {
+    String? username,
+    required String token,
+    int offset = 0,
+    int limit = 24,
+    bool mature = false,
+  }) async {
+    final payload = await _get(
+      '/gallery/${Uri.encodeComponent(folderId)}',
+      {
+        if (username != null && username.isNotEmpty) 'username': username,
+        ..._paging(offset, limit, mature: mature),
+      },
+      token,
+    );
+    return _page(payload);
+  }
+
+  Future<List<FolderSummary>> galleryFolders(
+    String? username, {
+    required String token,
+  }) async {
+    final payload = await _get(
+      '/gallery/folders',
+      {
+        if (username != null && username.isNotEmpty) 'username': username,
+        'limit': '50',
+      },
+      token,
+    );
+    return _list(payload['results'], FolderSummary.tryParse);
+  }
+
+  // --- favoris ------------------------------------------------------------
+
+  Future<DeviationPage> collection(
+    String? username, {
+    required String token,
+    int offset = 0,
+    int limit = 24,
+    bool mature = false,
+  }) async {
+    final payload = await _get(
+      '/collections/all',
+      {
+        if (username != null && username.isNotEmpty) 'username': username,
+        ..._paging(offset, limit, mature: mature),
+      },
+      token,
+    );
+    return _page(payload);
+  }
+
+  Future<DeviationPage> collectionFolder(
+    String folderId, {
+    String? username,
+    required String token,
+    int offset = 0,
+    int limit = 24,
+    bool mature = false,
+  }) async {
+    final payload = await _get(
+      '/collections/${Uri.encodeComponent(folderId)}',
+      {
+        if (username != null && username.isNotEmpty) 'username': username,
+        ..._paging(offset, limit, mature: mature),
+      },
+      token,
+    );
+    return _page(payload);
+  }
+
+  Future<List<FolderSummary>> collectionFolders(
+    String? username, {
+    required String token,
+  }) async {
+    final payload = await _get(
+      '/collections/folders',
+      {
+        if (username != null && username.isNotEmpty) 'username': username,
+        'limit': '50',
+      },
+      token,
+    );
+    return _list(payload['results'], FolderSummary.tryParse);
+  }
+
+  /// Ajoute aux favoris. Renvoie le nouveau total de favoris.
+  Future<int> fave(
+    String deviationId, {
+    required String token,
+    String? folderId,
+  }) async {
+    final payload = await _post(
+      '/collections/fave',
+      {
+        'deviationid': deviationId,
+        'folderid': ?folderId,
+      },
+      token,
+    );
+    final favourites = payload['favourites'];
+    return favourites is int ? favourites : 0;
+  }
+
+  Future<void> unfave(
+    String deviationId, {
+    required String token,
+    String? folderId,
+  }) async {
+    await _post(
+      '/collections/unfave',
+      {
+        'deviationid': deviationId,
+        'folderid': ?folderId,
+      },
+      token,
+    );
+  }
+
+  // --- deviation ----------------------------------------------------------
 
   Future<Deviation> deviation(String id, {required String token}) async {
     final payload = await _get(
@@ -179,17 +337,6 @@ class DeviantArtApi {
     return deviation;
   }
 
-  /// Ajoute aux favoris. Renvoie le nouveau total de favoris.
-  Future<int> fave(String deviationId, {required String token}) async {
-    final payload = await _post(
-      '/collections/fave',
-      {'deviationid': deviationId},
-      token,
-    );
-    final favourites = payload['favourites'];
-    return favourites is int ? favourites : 0;
-  }
-
   /// URL de l'original, uniquement si l'artiste autorise le téléchargement.
   Future<String?> downloadSource(String deviationId, {required String token}) async {
     final payload = await _get(
@@ -200,6 +347,42 @@ class DeviantArtApi {
     final src = payload['src'];
     return src is String && src.isNotEmpty ? src : null;
   }
+
+  /// `/browse/morelikethis/preview` renvoie deux paquets : l'artiste et DA.
+  Future<List<Deviation>> moreLikeThis(String seed, {required String token}) async {
+    final payload = await _get(
+      '/browse/morelikethis/preview',
+      {'seed': seed},
+      token,
+    );
+
+    final seen = <String>{};
+    final result = <Deviation>[];
+    for (final group in const ['more_from_artist', 'more_from_da']) {
+      final block = payload[group];
+      if (block is! Map) continue;
+      for (final deviation in _list(block['deviations'], Deviation.tryParse)) {
+        if (seen.add(deviation.id)) result.add(deviation);
+      }
+    }
+    return result;
+  }
+
+  Future<List<CommentSummary>> comments(
+    String deviationId, {
+    required String token,
+    int limit = 20,
+  }) async {
+    final payload = await _get(
+      '/comments/${Uri.encodeComponent(deviationId)}',
+      {'max_depth': '1', 'offset': '0', 'limit': '$limit'},
+      token,
+    );
+    final thread = payload['thread'] ?? payload['results'];
+    return _list(thread, CommentSummary.tryParse);
+  }
+
+  // --- utilisateurs -------------------------------------------------------
 
   /// `/user/whoami` renvoie l'utilisateur à la racine (le wrapper
   /// `{user, counts}` n'apparaît que sous `session`, avec `with_session=true`).
@@ -213,6 +396,100 @@ class DeviantArtApi {
       );
     }
     return user;
+  }
+
+  Future<ProfileSummary> profile(String username, {required String token}) async {
+    final payload = await _get(
+      '/user/profile/${Uri.encodeComponent(username)}',
+      const {},
+      token,
+    );
+    final profile = ProfileSummary.tryParse(payload);
+    if (profile == null) {
+      throw ApiException('Profil indisponible.');
+    }
+    return profile;
+  }
+
+  Future<List<UserSummary>> friends(
+    String username, {
+    required String token,
+    int offset = 0,
+    int limit = 24,
+  }) async {
+    final payload = await _get(
+      '/user/friends/${Uri.encodeComponent(username)}',
+      {'offset': '$offset', 'limit': '$limit'},
+      token,
+    );
+    return _list(payload['results'], UserSummary.tryParse);
+  }
+
+  Future<List<UserSummary>> watchers(
+    String username, {
+    required String token,
+    int offset = 0,
+    int limit = 24,
+  }) async {
+    final payload = await _get(
+      '/user/watchers/${Uri.encodeComponent(username)}',
+      {'offset': '$offset', 'limit': '$limit'},
+      token,
+    );
+    return _list(payload['results'], UserSummary.tryParse);
+  }
+
+  Future<List<UserSummary>> searchUsers(
+    String query, {
+    required String token,
+    int limit = 24,
+  }) async {
+    final payload = await _get(
+      '/user/friends/search',
+      {'query': query, 'limit': '$limit'},
+      token,
+    );
+    return _list(payload['results'], UserSummary.tryParse);
+  }
+
+  Future<void> watch(String username, {required String token}) async {
+    await _post(
+      '/user/friends/watch/${Uri.encodeComponent(username)}',
+      {
+        'watch[deviations]': 'true',
+        'watch[journals]': 'true',
+        'watch[forum_threads]': 'false',
+        'watch[critiques]': 'false',
+        'watch[scraps]': 'false',
+        'watch[collections]': 'true',
+        'watch[activity]': 'true',
+      },
+      token,
+    );
+  }
+
+  Future<void> unwatch(String username, {required String token}) async {
+    await _delete(
+      '/user/friends/unwatch/${Uri.encodeComponent(username)}',
+      token,
+    );
+  }
+
+  // --- messages -----------------------------------------------------------
+
+  /// `type` ∈ {comments, replies, activity}. Demande le scope `message`.
+  Future<List<MessageSummary>> messages(
+    String type, {
+    required String token,
+    int offset = 0,
+    int limit = 24,
+  }) async {
+    final payload = await _get(
+      '/messages/feedback',
+      {'type': type, 'offset': '$offset', 'limit': '$limit'},
+      token,
+    );
+    return _list(payload['results'], MessageSummary.tryParse);
   }
 
   void dispose() => _client.close();

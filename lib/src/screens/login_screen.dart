@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../app_scope.dart';
+import '../i18n.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -48,11 +49,10 @@ class _LoginScreenState extends State<LoginScreen> {
                   color: theme.colorScheme.primary,
                 ),
                 const SizedBox(height: 20),
-                Text('Devious', style: theme.textTheme.headlineMedium),
+                Text(context.t('app.name'), style: theme.textTheme.headlineMedium),
                 const SizedBox(height: 10),
                 Text(
-                  'Un client Android non officiel pour DeviantArt, construit '
-                  'sur l’API publique.',
+                  context.t('auth.pitch'),
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
@@ -60,9 +60,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  'La connexion se fait sur deviantart.com, dans ton navigateur. '
-                  'L’app ne voit jamais ton mot de passe et ne demande que '
-                  'basic, browse et user.',
+                  context.t('auth.privacy'),
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
@@ -78,7 +76,9 @@ class _LoginScreenState extends State<LoginScreen> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.login),
-                  label: Text(_busy ? 'Connexion…' : 'Se connecter avec DeviantArt'),
+                  label: Text(
+                    _busy ? context.t('auth.busy') : context.t('auth.cta'),
+                  ),
                 ),
                 if (!auth.isConfigured) ...[
                   const SizedBox(height: 16),
@@ -86,9 +86,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     child: Padding(
                       padding: const EdgeInsets.all(14),
                       child: Text(
-                        'Aucun client id à la compilation.\n'
-                        'Rebuild avec :\n'
-                        'flutter build apk --dart-define=DEVIANTART_CLIENT_ID=<id>',
+                        context.t('auth.noClientId'),
                         style: theme.textTheme.bodySmall,
                       ),
                     ),
