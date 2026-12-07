@@ -24,3 +24,6 @@ devious-*.apk
 
 # local env files
 .env*.local
+
+# sauvegarde locale du keystore
+KEYSTORE-BACKUP.txt
