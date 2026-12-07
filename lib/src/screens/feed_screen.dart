@@ -5,6 +5,7 @@ import '../models.dart';
 import '../widgets/deviation_grid.dart';
 
 enum FeedKind {
+  watched('Abonnements', 'deviantsyouwatch'),
   home('Accueil', 'home'),
   newest('Nouveautés', 'newest'),
   popular('Populaires', 'popular');
@@ -27,7 +28,7 @@ class _FeedScreenState extends State<FeedScreen> {
 
   final ScrollController _controller = ScrollController();
 
-  FeedKind _kind = FeedKind.home;
+  FeedKind _kind = FeedKind.watched;
   List<Deviation> _items = const [];
   bool _hasMore = true;
   int _nextOffset = 0;

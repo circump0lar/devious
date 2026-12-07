@@ -8,17 +8,20 @@ secret.
 
 - connexion OAuth 2.1 PKCE dans le navigateur système (aucun mot de passe
   stocké, jetons dans le Keystore Android via `flutter_secure_storage`) ;
-- flux Accueil / Nouveautés / Populaires (`/browse/*`), grille paginée avec
-  pull-to-refresh ;
+- flux **Abonnements** (deviants suivis), Accueil, Nouveautés, Populaires
+  (`/browse/*`), grille paginée avec pull-to-refresh ;
 - parcours par tag (`/browse/tags`) ;
-- vue détaillée d'une deviation (`/deviation/{uuid}`) avec auteur, stats,
-  catégorie et lien vers le site ;
+- vue détaillée d'une deviation (`/deviation/{uuid}`) : auteur, stats,
+  catégorie, ajout aux favoris (`/collections/fave`) et **téléchargement de
+  l'original** (`/deviation/download/{id}`) quand l'artiste l'autorise ;
+- **galerie d'un artiste** (`/gallery/all`) accessible depuis le détail, et
+  « Ma galerie » depuis l'onglet Compte ;
 - écran compte (`/user/whoami`) et déconnexion ;
 - thème **Material You** : couleurs dynamiques du fond d'écran sur Android 12+,
   repli sur un vert DeviantArt sinon.
 
-**Pas encore là** : commentaires, notes, notifications, favoris, upload/sta.sh,
-mode hors-ligne.
+**Pas encore là** : commentaires, notes/messages, notifications, retrait d'un
+favori (l'API v1 n'expose que l'ajout), upload/sta.sh, mode hors-ligne.
 
 ## 1. Enregistrer l'application côté DeviantArt
 
@@ -26,7 +29,7 @@ mode hors-ligne.
 2. Type **Public** (mobile/natif, pas de `client_secret`).
 3. Redirect URI à whitelister tel quel : `devious://oauth2redirect`
    (affiché aussi dans l'écran « Compte » de l'app).
-4. Scopes : `basic`, `browse`, `user`.
+4. Scopes : `basic`, `browse`, `user`, `collection`.
 
 ## 2. Fournir le client id
 
@@ -52,8 +55,11 @@ Sur un appareil, le redirect `devious://` est capté par
 
 ## 4. Compiler l'APK sur GitHub Actions
 
-`.github/workflows/android.yml` : `flutter analyze`, `flutter test`, puis
-`flutter build apk --release --target-platform android-arm64`.
+`.github/workflows/android.yml`, aligné sur `prepahub` : un job `test`
+(`flutter analyze` + `flutter test`) puis `build-android`, qui écrit
+`android/key.properties` + `release.keystore` depuis les secrets et lance
+`flutter build apk --release`. Un push sur `main` publie l'APK en artifact ; un
+tag `v*` crée en plus une release GitHub avec l'APK.
 
 Secrets / variables du dépôt :
 
@@ -65,7 +71,7 @@ Secrets / variables du dépôt :
 | `ANDROID_KEY_ALIAS` | secret | alias de la clé |
 | `ANDROID_KEY_PASSWORD` | secret | mot de passe de la clé |
 
-Génération du keystore (une seule fois) :
+Génération du keystore (une seule fois, jamais commité) :
 
 ```bash
 KEYSTORE_PASSWORD='un-mot-de-passe-solide' ./scripts/generate-keystore.sh

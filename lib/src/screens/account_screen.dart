@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app_scope.dart';
 import '../auth.dart';
 import '../format.dart';
+import 'gallery_screen.dart';
 
 class AccountScreen extends StatelessWidget {
   const AccountScreen({super.key});
@@ -67,6 +68,22 @@ class AccountScreen extends StatelessWidget {
                     ),
                   ],
                 ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Ma galerie'),
+                subtitle: const Text('Voir mes deviations publiées'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => GalleryScreen(username: user.username),
+                    ),
+                  );
+                },
               ),
             ),
             const SizedBox(height: 10),

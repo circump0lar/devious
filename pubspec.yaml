@@ -17,6 +17,7 @@ dependencies:
   dynamic_color: ^2.1.0
   crypto: ^3.0.8
   url_launcher: ^6.3.3
+  gal: ^3.0.1
 
 dev_dependencies:
   flutter_test:

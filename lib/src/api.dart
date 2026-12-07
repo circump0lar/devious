@@ -31,26 +31,12 @@ class DeviantArtApi {
   Uri _uri(String path, Map<String, String> query) =>
       Uri.parse('$apiBase$path').replace(queryParameters: query);
 
-  Future<Map<String, dynamic>> _get(
-    String path,
-    Map<String, String> query,
-    String token,
-  ) async {
-    final http.Response response;
-    try {
-      response = await _client.get(_uri(path, query), headers: _headers(token));
-    } on Exception {
-      throw ApiException('Impossible de joindre DeviantArt. Vérifie ta connexion.');
-    }
-
+  Map<String, dynamic> _decode(http.Response response) {
     if (response.statusCode == 401) {
       throw ApiException('Session expirée, reconnecte-toi.', 401);
     }
-    if (response.statusCode != 200) {
-      throw ApiException('DeviantArt a répondu ${response.statusCode}.', response.statusCode);
-    }
 
-    final Object? decoded;
+    Object? decoded;
     try {
       decoded = jsonDecode(response.body);
     } on FormatException {
@@ -64,10 +50,50 @@ class DeviantArtApi {
     if (errorCode is int && errorCode != 0) {
       throw ApiException(
         decoded['error_description'] as String? ?? 'Erreur API $errorCode.',
+        response.statusCode,
+      );
+    }
+    if (response.statusCode != 200) {
+      throw ApiException(
+        decoded['error_description'] as String? ??
+            'DeviantArt a répondu ${response.statusCode}.',
+        response.statusCode,
       );
     }
 
     return decoded;
+  }
+
+  Future<Map<String, dynamic>> _get(
+    String path,
+    Map<String, String> query,
+    String token,
+  ) async {
+    final http.Response response;
+    try {
+      response = await _client.get(_uri(path, query), headers: _headers(token));
+    } on Exception {
+      throw ApiException('Impossible de joindre DeviantArt. Vérifie ta connexion.');
+    }
+    return _decode(response);
+  }
+
+  Future<Map<String, dynamic>> _post(
+    String path,
+    Map<String, String> body,
+    String token,
+  ) async {
+    final http.Response response;
+    try {
+      response = await _client.post(
+        Uri.parse('$apiBase$path'),
+        headers: _headers(token),
+        body: body,
+      );
+    } on Exception {
+      throw ApiException('Impossible de joindre DeviantArt. Vérifie ta connexion.');
+    }
+    return _decode(response);
   }
 
   DeviationPage _page(Map<String, dynamic> payload) {
@@ -98,6 +124,14 @@ class DeviantArtApi {
     return _page(payload);
   }
 
+  /// Fil des deviants que je suis (`/browse/deviantsyouwatch`).
+  Future<DeviationPage> browseWatched({
+    required String token,
+    int offset = 0,
+    int limit = 24,
+  }) =>
+      browse('deviantsyouwatch', token: token, offset: offset, limit: limit);
+
   Future<DeviationPage> browseTag(
     String tag, {
     required String token,
@@ -107,6 +141,26 @@ class DeviantArtApi {
     final payload = await _get(
       '/browse/tags',
       {'tag': tag, 'offset': '$offset', 'limit': '$limit'},
+      token,
+    );
+    return _page(payload);
+  }
+
+  /// Galerie d'un deviant ; sans `username`, la galerie du compte connecté.
+  Future<DeviationPage> gallery(
+    String? username, {
+    required String token,
+    int offset = 0,
+    int limit = 24,
+  }) async {
+    final payload = await _get(
+      '/gallery/all',
+      {
+        if (username != null && username.isNotEmpty) 'username': username,
+        'offset': '$offset',
+        'limit': '$limit',
+        'mature_content': 'true',
+      },
       token,
     );
     return _page(payload);
@@ -123,6 +177,28 @@ class DeviantArtApi {
       throw ApiException('Deviation introuvable.');
     }
     return deviation;
+  }
+
+  /// Ajoute aux favoris. Renvoie le nouveau total de favoris.
+  Future<int> fave(String deviationId, {required String token}) async {
+    final payload = await _post(
+      '/collections/fave',
+      {'deviationid': deviationId},
+      token,
+    );
+    final favourites = payload['favourites'];
+    return favourites is int ? favourites : 0;
+  }
+
+  /// URL de l'original, uniquement si l'artiste autorise le téléchargement.
+  Future<String?> downloadSource(String deviationId, {required String token}) async {
+    final payload = await _get(
+      '/deviation/download/${Uri.encodeComponent(deviationId)}',
+      const {},
+      token,
+    );
+    final src = payload['src'];
+    return src is String && src.isNotEmpty ? src : null;
   }
 
   Future<DeviationAuthor> whoami({required String token}) async {

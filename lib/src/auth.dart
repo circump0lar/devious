@@ -13,7 +13,7 @@ import 'pkce.dart';
 /// `flutter build apk --dart-define=DEVIANTART_CLIENT_ID=...`
 const deviantArtClientId = String.fromEnvironment('DEVIANTART_CLIENT_ID');
 const deviantArtRedirectUri = 'devious://oauth2redirect';
-const _scopes = 'basic browse user';
+const _scopes = 'basic browse user collection';
 const _tokenEndpoint = 'https://www.deviantart.com/oauth2/token';
 const _authorizeEndpoint = 'https://www.deviantart.com/oauth2/authorize';
 
