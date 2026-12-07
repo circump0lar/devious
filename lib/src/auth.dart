@@ -189,9 +189,11 @@ class AuthController extends ChangeNotifier {
     });
 
     _apply(tokens);
+    // Persiste avant l'appel réseau : si whoami échoue, la session survit
+    // quand même au prochain lancement.
+    await _persist();
     user = await api.whoami(token: tokens.accessToken);
     status = AuthStatus.signedIn;
-    await _persist();
     notifyListeners();
   }
 

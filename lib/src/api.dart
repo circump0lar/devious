@@ -201,11 +201,16 @@ class DeviantArtApi {
     return src is String && src.isNotEmpty ? src : null;
   }
 
+  /// `/user/whoami` renvoie l'utilisateur à la racine (le wrapper
+  /// `{user, counts}` n'apparaît que sous `session`, avec `with_session=true`).
   Future<DeviationAuthor> whoami({required String token}) async {
     final payload = await _get('/user/whoami', const {}, token);
-    final user = DeviationAuthor.tryParse(payload['user']);
+    final user = DeviationAuthor.tryParse(payload) ??
+        DeviationAuthor.tryParse(payload['user']);
     if (user == null) {
-      throw ApiException('Profil illisible.');
+      throw ApiException(
+        'Profil illisible (champs reçus : ${payload.keys.join(', ')}).',
+      );
     }
     return user;
   }

@@ -89,6 +89,29 @@ void main() {
     expect(await api.downloadSource('uuid-1', token: 'tok'), isNull);
   });
 
+  test('whoami lit la reponse a la racine (forme reelle)', () async {
+    final api = apiAnswering({
+      'userid': '42',
+      'username': 'noctyris',
+      'usericon': 'https://a/x.gif',
+      'type': 'regular',
+    });
+
+    final user = await api.whoami(token: 'tok');
+
+    expect(user.username, 'noctyris');
+    expect(user.userId, '42');
+  });
+
+  test('whoami tolere aussi la forme enveloppee {user: …}', () async {
+    final api = apiAnswering({
+      'user': {'userid': '7', 'username': 'wrapped', 'usericon': ''},
+      'counts': {'feedback': 1, 'notes': 2},
+    });
+
+    expect((await api.whoami(token: 'tok')).username, 'wrapped');
+  });
+
   test('une 401 donne un message de reconnexion', () async {
     final api = apiAnswering({'error': 'unauthorized'}, status: 401);
     expect(
