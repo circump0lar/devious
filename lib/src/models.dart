@@ -1,0 +1,203 @@
+int _int(Object? value) => value is int ? value : 0;
+
+String? _string(Object? value) =>
+    value is String && value.isNotEmpty ? value : null;
+
+bool _bool(Object? value) => value is bool && value;
+
+class DeviationAuthor {
+  const DeviationAuthor({
+    required this.userId,
+    required this.username,
+    required this.userIcon,
+  });
+
+  final String userId;
+  final String username;
+  final String userIcon;
+
+  static DeviationAuthor? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final username = _string(json['username']);
+    if (username == null) return null;
+    return DeviationAuthor(
+      userId: _string(json['userid']) ?? '',
+      username: username,
+      userIcon: _string(json['usericon']) ?? '',
+    );
+  }
+}
+
+class DeviationImage {
+  const DeviationImage({
+    required this.src,
+    required this.width,
+    required this.height,
+  });
+
+  final String src;
+  final int width;
+  final int height;
+
+  static DeviationImage? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final src = _string(json['src']);
+    if (src == null) return null;
+    return DeviationImage(
+      src: src,
+      width: _int(json['width']),
+      height: _int(json['height']),
+    );
+  }
+}
+
+class DeviationMediaType {
+  const DeviationMediaType({
+    required this.type,
+    this.transform,
+    this.width,
+    this.height,
+    this.tokenIndex,
+  });
+
+  final String type;
+  final String? transform;
+  final int? width;
+  final int? height;
+  final int? tokenIndex;
+
+  static DeviationMediaType? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final type = _string(json['t']);
+    if (type == null) return null;
+    return DeviationMediaType(
+      type: type,
+      transform: json['c'] is String ? json['c'] as String : null,
+      width: json['w'] is int ? json['w'] as int : null,
+      height: json['h'] is int ? json['h'] as int : null,
+      tokenIndex: json['r'] is int ? json['r'] as int : null,
+    );
+  }
+}
+
+class DeviationMedia {
+  const DeviationMedia({
+    required this.baseUri,
+    required this.tokens,
+    this.prettyName,
+    this.types = const [],
+  });
+
+  final String? baseUri;
+  final List<String> tokens;
+  final String? prettyName;
+  final List<DeviationMediaType> types;
+
+  static DeviationMedia? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final rawToken = json['token'];
+    final tokens = rawToken is List
+        ? rawToken.whereType<String>().toList(growable: false)
+        : rawToken is String
+            ? <String>[rawToken]
+            : const <String>[];
+    final rawTypes = json['types'];
+    final types = rawTypes is List
+        ? rawTypes
+            .map(DeviationMediaType.tryParse)
+            .whereType<DeviationMediaType>()
+            .toList(growable: false)
+        : const <DeviationMediaType>[];
+
+    return DeviationMedia(
+      baseUri: _string(json['baseUri']),
+      tokens: tokens,
+      prettyName: _string(json['prettyName']),
+      types: types,
+    );
+  }
+}
+
+class Deviation {
+  const Deviation({
+    required this.id,
+    required this.title,
+    this.url,
+    this.categoryPath,
+    this.author,
+    this.comments = 0,
+    this.favourites = 0,
+    this.publishedTime,
+    this.isMature = false,
+    this.isDownloadable = false,
+    this.excerpt,
+    this.thumbs = const [],
+    this.preview,
+    this.content,
+    this.socialPreview,
+    this.media,
+  });
+
+  final String id;
+  final String title;
+  final String? url;
+  final String? categoryPath;
+  final DeviationAuthor? author;
+  final int comments;
+  final int favourites;
+  final String? publishedTime;
+  final bool isMature;
+  final bool isDownloadable;
+  final String? excerpt;
+  final List<DeviationImage> thumbs;
+  final DeviationImage? preview;
+  final DeviationImage? content;
+  final DeviationImage? socialPreview;
+  final DeviationMedia? media;
+
+  static Deviation? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final id = _string(json['deviationid']);
+    if (id == null) return null;
+
+    final stats = json['stats'];
+    final rawThumbs = json['thumbs'];
+    final thumbs = rawThumbs is List
+        ? rawThumbs
+            .map(DeviationImage.tryParse)
+            .whereType<DeviationImage>()
+            .toList(growable: false)
+        : const <DeviationImage>[];
+
+    return Deviation(
+      id: id,
+      title: _string(json['title']) ?? 'Sans titre',
+      url: _string(json['url']),
+      categoryPath: _string(json['category_path']),
+      author: DeviationAuthor.tryParse(json['author']),
+      comments: stats is Map ? _int(stats['comments']) : 0,
+      favourites: stats is Map ? _int(stats['favourites']) : 0,
+      publishedTime: _string(json['published_time']),
+      isMature: _bool(json['is_mature']),
+      isDownloadable: _bool(json['is_downloadable']),
+      excerpt: _string(json['excerpt']),
+      thumbs: thumbs,
+      preview: DeviationImage.tryParse(json['preview']),
+      content: DeviationImage.tryParse(json['content']),
+      socialPreview: DeviationImage.tryParse(json['social_preview']),
+      media: DeviationMedia.tryParse(json['media']),
+    );
+  }
+}
+
+class DeviationPage {
+  const DeviationPage({
+    required this.items,
+    required this.hasMore,
+    required this.nextOffset,
+  });
+
+  final List<Deviation> items;
+  final bool hasMore;
+  final int nextOffset;
+}

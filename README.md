@@ -1,110 +1,99 @@
 # Devious
 
-Client Android non officiel pour DeviantArt, en React Native / Expo, construit
-sur l'API publique (OAuth 2.1 + PKCE, client « public » sans secret).
+Client Android non officiel pour DeviantArt, en Flutter (Material 3 / Material
+You), construit sur l'API publique — OAuth 2.1 PKCE, client « public » sans
+secret.
 
 ## Ce que fait l'app
 
-- connexion OAuth 2.1 PKCE dans le navigateur (aucun mot de passe stocké) ;
-- flux Accueil / Nouveautés / Populaires (`/browse/*`) en grille, pagination
-  infinie et pull-to-refresh ;
+- connexion OAuth 2.1 PKCE dans le navigateur système (aucun mot de passe
+  stocké, jetons dans le Keystore Android via `flutter_secure_storage`) ;
+- flux Accueil / Nouveautés / Populaires (`/browse/*`), grille paginée avec
+  pull-to-refresh ;
 - parcours par tag (`/browse/tags`) ;
 - vue détaillée d'une deviation (`/deviation/{uuid}`) avec auteur, stats,
   catégorie et lien vers le site ;
-- écran compte (`/user/whoami`) avec déconnexion.
+- écran compte (`/user/whoami`) et déconnexion ;
+- thème **Material You** : couleurs dynamiques du fond d'écran sur Android 12+,
+  repli sur un vert DeviantArt sinon.
 
-**Pas encore là** (à traiter ensuite si besoin) : commentaires, notes,
-notifications, favoris, upload/sta.sh, mode hors-ligne, réglage du contenu
-mature.
+**Pas encore là** : commentaires, notes, notifications, favoris, upload/sta.sh,
+mode hors-ligne.
 
 ## 1. Enregistrer l'application côté DeviantArt
 
-1. Connecte-toi sur https://www.deviantart.com/studio/apps (« Applications &
-   Keys ») et crée une application.
-2. Choisis le type **Public** (mobile/natif, pas de `client_secret`).
-3. Ajoute exactement cette redirect URI dans la whitelist :
+1. https://www.deviantart.com/studio/apps → créer une application.
+2. Type **Public** (mobile/natif, pas de `client_secret`).
+3. Redirect URI à whitelister tel quel : `devious://oauth2redirect`
+   (affiché aussi dans l'écran « Compte » de l'app).
+4. Scopes : `basic`, `browse`, `user`.
 
-   ```
-   devious://oauth2redirect
-   ```
+## 2. Fournir le client id
 
-   Elle est affichée dans l'écran « Mon compte » de l'app pour vérification.
-4. Scopes nécessaires : `basic`, `browse`, `user`.
+Il n'est pas secret, il est injecté à la compilation :
 
-## 2. Renseigner le client id
+```bash
+flutter build apk --release --dart-define=DEVIANTART_CLIENT_ID=<client_id>
+```
 
-Le `client_id` n'est pas un secret. Deux façons de le fournir :
-
-- à la main dans `app.json` → `expo.extra.deviantartClientId` ;
-- via la variable de dépôt `DEVIANTART_CLIENT_ID` (le workflow l'injecte).
+En CI, il vient de la variable de dépôt `DEVIANTART_CLIENT_ID`.
 
 ## 3. Développer
 
 ```bash
-npm install
-npm start
+flutter pub get
+flutter analyze
+flutter test
+flutter run --dart-define=DEVIANTART_CLIENT_ID=<client_id>
 ```
 
-⚠️ Expo Go ne peut pas recevoir le redirect `devious://…` : pour tester la
-connexion, utilise un build de développement (`npx expo run:android` avec le
-SDK Android installé) ou installe l'APK produit par la CI.
-
-Vérifications locales (sans SDK Android) :
-
-```bash
-npm run typecheck
-npm test        # PKCE (vecteur RFC 7636), parsing OAuth, résolution des URLs d'image
-```
+Sur un appareil, le redirect `devious://` est capté par
+`CallbackActivity` (déclaré dans `android/app/src/main/AndroidManifest.xml`).
 
 ## 4. Compiler l'APK sur GitHub Actions
 
-`android/` n'est pas versionné : il est généré par `expo prebuild` dans la CI,
-puis Gradle produit l'APK, qui est signé et publié en artifact.
+`.github/workflows/android.yml` : `flutter analyze`, `flutter test`, puis
+`flutter build apk --release --target-platform android-arm64`.
 
-Secrets / variables à créer dans le dépôt :
+Secrets / variables du dépôt :
 
 | Nom | Type | Contenu |
 | --- | --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | secret | keystore `.jks` encodé en base64 (une ligne) |
+| `DEVIANTART_CLIENT_ID` | variable | client id OAuth |
+| `ANDROID_KEYSTORE_BASE64` | secret | keystore `.jks` en base64 (une ligne) |
 | `ANDROID_KEYSTORE_PASSWORD` | secret | mot de passe du keystore |
 | `ANDROID_KEY_ALIAS` | secret | alias de la clé |
 | `ANDROID_KEY_PASSWORD` | secret | mot de passe de la clé |
-| `DEVIANTART_CLIENT_ID` | variable | client id OAuth |
 
-Générer le keystore une seule fois :
+Génération du keystore (une seule fois) :
 
 ```bash
 KEYSTORE_PASSWORD='un-mot-de-passe-solide' ./scripts/generate-keystore.sh
 ```
 
-Puis `Actions → Android APK → Run workflow`. L'APK signé est téléchargeable
-dans l'artifact `devious-apk-<n>`.
-
-Sans keystore configuré, la CI produit quand même un APK signé avec la clé de
-debug (installable, mais pas publiable et non compatible avec les mises à jour
-signées).
+Sans keystore, la CI produit un APK signé avec la clé debug (installable, pas
+publiable, incompatible avec des mises à jour signées par ta clé).
 
 ## Structure
 
 ```
-src/app/                 routes Expo Router (écrans)
-src/components/          carte et grille de deviations
-src/lib/api.ts           appels /api/v1/oauth2
-src/lib/auth.tsx         contexte d'authentification + refresh du jeton
-src/lib/oauth.ts         PKCE, échange de code, refresh
-src/lib/deviation-media.ts  URLs d'image (media baseUri/token + repli legacy)
-src/lib/config.ts        client id, redirect URI, scopes
+lib/main.dart              app + thème (dynamic color + repli seed)
+lib/src/app_scope.dart     API + auth accessibles aux routes
+lib/src/api.dart           client /api/v1/oauth2
+lib/src/auth.dart          PKCE, refresh, stockage des jetons
+lib/src/pkce.dart          verifier / challenge (testé RFC 7636)
+lib/src/media.dart         URLs d'image (media + repli legacy)
+lib/src/screens/           flux, tags, détail, compte, login
+test/                      PKCE, parsing des deviations, formatage
 ```
 
 ## Notes d'API
 
 - Base : `https://www.deviantart.com/api/v1/oauth2`, `Authorization: Bearer …`.
-- Les `deviationid` sont des UUID ; `encodeURIComponent` est appliqué au passage.
-- Les images passent par l'objet `media` (`baseUri` + suffixe de transformation
-  + `?token=`), avec repli sur `content` / `preview` / `thumbs` pour les vieilles
-  deviations.
-- Un `User-Agent` est envoyé sur chaque requête : l'API rejette les clients qui
-  n'en envoient pas.
+- Les `deviationid` sont des UUID.
+- Images : objet `media` (`baseUri` + suffixe + `?token=`), repli sur
+  `content` / `preview` / `thumbs` pour les anciennes deviations.
+- Un `User-Agent` est envoyé : l'API rejette les clients qui n'en envoient pas.
 - Jetons : 1 h ; refresh token 3 mois.
 
 ## Licence et usage

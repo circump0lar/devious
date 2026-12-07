@@ -1,0 +1,292 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
+import 'package:http/http.dart' as http;
+
+import 'api.dart';
+import 'models.dart';
+import 'pkce.dart';
+
+/// `client_id` public, injecté au build :
+/// `flutter build apk --dart-define=DEVIANTART_CLIENT_ID=...`
+const deviantArtClientId = String.fromEnvironment('DEVIANTART_CLIENT_ID');
+const deviantArtRedirectUri = 'devious://oauth2redirect';
+const _scopes = 'basic browse user';
+const _tokenEndpoint = 'https://www.deviantart.com/oauth2/token';
+const _authorizeEndpoint = 'https://www.deviantart.com/oauth2/authorize';
+
+enum AuthStatus { loading, signedOut, signedIn }
+
+class AuthException implements Exception {
+  AuthException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class _Tokens {
+  _Tokens({
+    required this.accessToken,
+    this.refreshToken,
+    this.expiresAt,
+  });
+
+  final String accessToken;
+  final String? refreshToken;
+  final DateTime? expiresAt;
+
+  bool get isFresh {
+    final expiry = expiresAt;
+    if (expiry == null) return true;
+    return expiry.difference(DateTime.now()).inSeconds > 60;
+  }
+
+  Map<String, Object?> toJson() => {
+        'access_token': accessToken,
+        'refresh_token': refreshToken,
+        'expires_at': expiresAt?.toIso8601String(),
+      };
+
+  static _Tokens? fromJson(String raw) {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) return null;
+    final accessToken = decoded['access_token'];
+    if (accessToken is! String || accessToken.isEmpty) return null;
+    final expiry = decoded['expires_at'];
+    return _Tokens(
+      accessToken: accessToken,
+      refreshToken: decoded['refresh_token'] as String?,
+      expiresAt: expiry is String ? DateTime.tryParse(expiry) : null,
+    );
+  }
+}
+
+class AuthController extends ChangeNotifier {
+  AuthController({
+    required this.api,
+    FlutterSecureStorage? storage,
+    http.Client? httpClient,
+  })  : _storage = storage ?? const FlutterSecureStorage(),
+        _http = httpClient ?? http.Client();
+
+  static const _tokensKey = 'devious.tokens.v1';
+
+  final DeviantArtApi api;
+  final FlutterSecureStorage _storage;
+  final http.Client _http;
+
+  AuthStatus status = AuthStatus.loading;
+  DeviationAuthor? user;
+  String? _accessToken;
+  String? _refreshToken;
+  DateTime? _expiresAt;
+
+  bool get isConfigured => deviantArtClientId.isNotEmpty;
+
+  DateTime? get expiresAt => _expiresAt;
+
+  /// Restaure une session stockée et vérifie qu'elle est toujours valide.
+  Future<void> restore() async {
+    final raw = await _storage.read(key: _tokensKey);
+    if (raw == null) {
+      _setSignedOut();
+      return;
+    }
+
+    final tokens = _Tokens.fromJson(raw);
+    if (tokens == null) {
+      _setSignedOut();
+      return;
+    }
+
+    _apply(tokens);
+    try {
+      final current = await accessToken();
+      user = await api.whoami(token: current);
+      status = AuthStatus.signedIn;
+    } on Exception {
+      await _clear();
+      status = AuthStatus.signedOut;
+    }
+    notifyListeners();
+  }
+
+  Future<void> signIn() async {
+    if (!isConfigured) {
+      throw AuthException(
+        'Aucun client id configuré. Rebuild avec --dart-define=DEVIANTART_CLIENT_ID=...',
+      );
+    }
+
+    final verifier = createCodeVerifier();
+    final challenge = codeChallenge(verifier);
+    final requestState = createState();
+
+    final authorizeUrl = Uri.parse(_authorizeEndpoint).replace(queryParameters: {
+      'response_type': 'code',
+      'client_id': deviantArtClientId,
+      'redirect_uri': deviantArtRedirectUri,
+      'scope': _scopes,
+      'state': requestState,
+      'code_challenge': challenge,
+      'code_challenge_method': 'S256',
+    });
+
+    final String result;
+    try {
+      result = await FlutterWebAuth2.authenticate(
+        url: authorizeUrl.toString(),
+        callbackUrlScheme: 'devious',
+      );
+    } on Exception {
+      throw AuthException('Connexion annulée.');
+    }
+
+    final params = Uri.parse(result).queryParameters;
+    if (params['error'] != null) {
+      throw AuthException(
+        params['error_description'] ?? 'Autorisation refusée (${params['error']}).',
+      );
+    }
+    if (params['state'] != requestState) {
+      throw AuthException('Réponse inattendue : état OAuth invalide.');
+    }
+    final code = params['code'];
+    if (code == null || code.isEmpty) {
+      throw AuthException("DeviantArt n'a pas renvoyé de code d'autorisation.");
+    }
+
+    final tokens = await _postToken({
+      'grant_type': 'authorization_code',
+      'client_id': deviantArtClientId,
+      'code': code,
+      'code_verifier': verifier,
+      'redirect_uri': deviantArtRedirectUri,
+    });
+
+    _apply(tokens);
+    user = await api.whoami(token: tokens.accessToken);
+    status = AuthStatus.signedIn;
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> signOut() async {
+    await _clear();
+    _setSignedOut();
+    notifyListeners();
+  }
+
+  /// Jeton utilisable immédiatement, rafraîchi si nécessaire.
+  Future<String> accessToken() async {
+    final current = _accessToken;
+    if (current == null) {
+      throw AuthException('Connecte-toi pour continuer.');
+    }
+
+    final expiry = _expiresAt;
+    final fresh = expiry == null || expiry.difference(DateTime.now()).inSeconds > 60;
+    if (fresh) return current;
+
+    final refresh = _refreshToken;
+    if (refresh == null) {
+      throw AuthException('Session expirée, reconnecte-toi.',);
+    }
+
+    final tokens = await _postToken({
+      'grant_type': 'refresh_token',
+      'client_id': deviantArtClientId,
+      'refresh_token': refresh,
+    }, fallbackRefreshToken: refresh);
+
+    _apply(tokens);
+    await _persist();
+    notifyListeners();
+    return tokens.accessToken;
+  }
+
+  Future<_Tokens> _postToken(
+    Map<String, String> body, {
+    String? fallbackRefreshToken,
+  }) async {
+    final http.Response response;
+    try {
+      response = await _http.post(
+        Uri.parse(_tokenEndpoint),
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Accept': 'application/json',
+          'User-Agent': userAgent,
+        },
+        body: body,
+      );
+    } on Exception {
+      throw AuthException('Impossible de joindre DeviantArt.');
+    }
+
+    Object? decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      throw AuthException(
+        "Réponse illisible du serveur d'authentification (${response.statusCode}).",
+      );
+    }
+    if (decoded is! Map) {
+      throw AuthException("Réponse inattendue du serveur d'authentification.");
+    }
+
+    final accessToken = decoded['access_token'];
+    if (response.statusCode != 200 || accessToken is! String || accessToken.isEmpty) {
+      throw AuthException(
+        decoded['error_description'] as String? ??
+            decoded['error'] as String? ??
+            "Échec de l'authentification (${response.statusCode}).",
+      );
+    }
+
+    final expiresIn = decoded['expires_in'];
+    return _Tokens(
+      accessToken: accessToken,
+      refreshToken: decoded['refresh_token'] as String? ?? fallbackRefreshToken,
+      expiresAt: expiresIn is int
+          ? DateTime.now().add(Duration(seconds: expiresIn))
+          : null,
+    );
+  }
+
+  void _apply(_Tokens tokens) {
+    _accessToken = tokens.accessToken;
+    _refreshToken = tokens.refreshToken;
+    _expiresAt = tokens.expiresAt;
+  }
+
+  Future<void> _persist() async {
+    final tokens = _Tokens(
+      accessToken: _accessToken!,
+      refreshToken: _refreshToken,
+      expiresAt: _expiresAt,
+    );
+    await _storage.write(key: _tokensKey, value: jsonEncode(tokens.toJson()));
+  }
+
+  Future<void> _clear() async {
+    _accessToken = null;
+    _refreshToken = null;
+    _expiresAt = null;
+    user = null;
+    await _storage.delete(key: _tokensKey);
+  }
+
+  void _setSignedOut() {
+    user = null;
+    _accessToken = null;
+    _refreshToken = null;
+    _expiresAt = null;
+    status = AuthStatus.signedOut;
+  }
+}
