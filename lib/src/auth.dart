@@ -28,6 +28,30 @@ class AuthException implements Exception {
   String toString() => message;
 }
 
+/// Abstraction du stockage des jetons : testable sans plugin natif.
+abstract interface class TokenStore {
+  Future<String?> read();
+  Future<void> write(String value);
+  Future<void> delete();
+}
+
+class SecureTokenStore implements TokenStore {
+  const SecureTokenStore([this._storage = const FlutterSecureStorage()]);
+
+  static const _key = 'devious.tokens.v1';
+
+  final FlutterSecureStorage _storage;
+
+  @override
+  Future<String?> read() => _storage.read(key: _key);
+
+  @override
+  Future<void> write(String value) => _storage.write(key: _key, value: value);
+
+  @override
+  Future<void> delete() => _storage.delete(key: _key);
+}
+
 class _Tokens {
   _Tokens({
     required this.accessToken,
@@ -38,12 +62,6 @@ class _Tokens {
   final String accessToken;
   final String? refreshToken;
   final DateTime? expiresAt;
-
-  bool get isFresh {
-    final expiry = expiresAt;
-    if (expiry == null) return true;
-    return expiry.difference(DateTime.now()).inSeconds > 60;
-  }
 
   Map<String, Object?> toJson() => {
         'access_token': accessToken,
@@ -68,15 +86,13 @@ class _Tokens {
 class AuthController extends ChangeNotifier {
   AuthController({
     required this.api,
-    FlutterSecureStorage? storage,
+    TokenStore? store,
     http.Client? httpClient,
-  })  : _storage = storage ?? const FlutterSecureStorage(),
+  })  : _store = store ?? const SecureTokenStore(),
         _http = httpClient ?? http.Client();
 
-  static const _tokensKey = 'devious.tokens.v1';
-
   final DeviantArtApi api;
-  final FlutterSecureStorage _storage;
+  final TokenStore _store;
   final http.Client _http;
 
   AuthStatus status = AuthStatus.loading;
@@ -90,29 +106,33 @@ class AuthController extends ChangeNotifier {
   DateTime? get expiresAt => _expiresAt;
 
   /// Restaure une session stockée et vérifie qu'elle est toujours valide.
+  /// Notifie toujours à la fin : sans ça l'UI resterait sur l'écran de
+  /// chargement au premier lancement (aucun jeton en base).
   Future<void> restore() async {
-    final raw = await _storage.read(key: _tokensKey);
-    if (raw == null) {
-      _setSignedOut();
-      return;
-    }
-
-    final tokens = _Tokens.fromJson(raw);
-    if (tokens == null) {
-      _setSignedOut();
-      return;
-    }
-
-    _apply(tokens);
     try {
+      // Un keystore lent ne doit jamais laisser l'app sur le splash.
+      final raw = await _store.read().timeout(const Duration(seconds: 5));
+      if (raw == null) {
+        _setSignedOut();
+        return;
+      }
+
+      final tokens = _Tokens.fromJson(raw);
+      if (tokens == null) {
+        _setSignedOut();
+        return;
+      }
+
+      _apply(tokens);
       final current = await accessToken();
       user = await api.whoami(token: current);
       status = AuthStatus.signedIn;
     } on Exception {
       await _clear();
       status = AuthStatus.signedOut;
+    } finally {
+      notifyListeners();
     }
-    notifyListeners();
   }
 
   Future<void> signIn() async {
@@ -194,7 +214,7 @@ class AuthController extends ChangeNotifier {
 
     final refresh = _refreshToken;
     if (refresh == null) {
-      throw AuthException('Session expirée, reconnecte-toi.',);
+      throw AuthException('Session expirée, reconnecte-toi.');
     }
 
     final tokens = await _postToken({
@@ -266,12 +286,21 @@ class AuthController extends ChangeNotifier {
   }
 
   Future<void> _persist() async {
-    final tokens = _Tokens(
-      accessToken: _accessToken!,
-      refreshToken: _refreshToken,
-      expiresAt: _expiresAt,
-    );
-    await _storage.write(key: _tokensKey, value: jsonEncode(tokens.toJson()));
+    final accessToken = _accessToken;
+    if (accessToken == null) return;
+    try {
+      await _store.write(
+        jsonEncode(
+          _Tokens(
+            accessToken: accessToken,
+            refreshToken: _refreshToken,
+            expiresAt: _expiresAt,
+          ).toJson(),
+        ),
+      );
+    } on Exception {
+      // Un stockage indisponible ne doit pas casser une session en cours.
+    }
   }
 
   Future<void> _clear() async {
@@ -279,7 +308,11 @@ class AuthController extends ChangeNotifier {
     _refreshToken = null;
     _expiresAt = null;
     user = null;
-    await _storage.delete(key: _tokensKey);
+    try {
+      await _store.delete();
+    } on Exception {
+      // Rien d'utile à faire si le keystore refuse la suppression.
+    }
   }
 
   void _setSignedOut() {
