@@ -53,6 +53,13 @@ android {
                 ?: signingConfigs.getByName("debug")
         }
     }
+
+    // Le lint de release d'AGP 9 est cassé par une dépendance des plugins
+    // (voir android/build.gradle.kts). L'analyse statique Dart reste en CI.
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
 }
 
 kotlin {
