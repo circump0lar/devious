@@ -6,22 +6,34 @@ secret.
 
 ## Ce que fait l'app
 
-- connexion OAuth 2.1 PKCE dans le navigateur système (aucun mot de passe
-  stocké, jetons dans le Keystore Android via `flutter_secure_storage`) ;
-- flux **Abonnements** (deviants suivis), Accueil, Nouveautés, Populaires
-  (`/browse/*`), grille paginée avec pull-to-refresh ;
-- parcours par tag (`/browse/tags`) ;
-- vue détaillée d'une deviation (`/deviation/{uuid}`) : auteur, stats,
-  catégorie, ajout aux favoris (`/collections/fave`) et **téléchargement de
-  l'original** (`/deviation/download/{id}`) quand l'artiste l'autorise ;
-- **galerie d'un artiste** (`/gallery/all`) accessible depuis le détail, et
-  « Ma galerie » depuis l'onglet Compte ;
-- écran compte (`/user/whoami`) et déconnexion ;
-- thème **Material You** : couleurs dynamiques du fond d'écran sur Android 12+,
-  repli sur un vert DeviantArt sinon.
+- connexion OAuth 2.1 PKCE dans une **WebView interne** (aucun navigateur
+  externe, cookies et cache effacés en sortie ; jetons dans le Keystore
+  Android via `flutter_secure_storage`) ;
+- flux **Accueil**, Abonnements, Nouveautés, Populaires (`/browse/*`), grille
+  paginée avec pull-to-refresh et bandeau de nouveautés ;
+- parcours par tag (`/browse/tags`) avec historique local ;
+- vue détaillée (`/deviation/{uuid}`) : auteur, stats, catégorie, favoris avec
+  dossiers, retrait, similaires, commentaires, partage du lien, métadonnées ;
+- **vidéos** : lecteur intégré (lecture/pause, scrub, son) et plein écran
+  immersif ;
+- **piles d'images** : navigation par pages entre les fichiers d'une
+  publication multi-images ;
+- **téléchargement** de l'original (`/deviation/download/{id}`) quand l'artiste
+  l'autorise, ou de la version web, vers la galerie Android ;
+- **galerie d'un artiste** (`/gallery/all`) et **Ma galerie**, favoris du
+  compte, abonnements + watch/unwatch, notifications, profil, recherche de
+  deviants ;
+- **coffre-fort chiffré** (AES-GCM, clé dans le Keystore) pour garder des
+  favoris hors-ligne hors de portée de la galerie système ;
+- **mode AMOLED** (noir pur) et **mode privé** (aperçu masqué dans le
+  sélecteur d'apps, captures d'écran toujours possibles) ;
+- thème **Material You**, couleur d'accent, colonnes de grille, FR/EN,
+  économiseur de données et cache hors-ligne.
 
-**Pas encore là** : commentaires, notes/messages, notifications, retrait d'un
-favori (l'API v1 n'expose que l'ajout), upload/sta.sh, mode hors-ligne.
+**Limites connues** : l'API OAuth ne renvoie que le premier fichier d'une
+publication multi-images ; les autres sont lus dans la page publique, et
+certaines publications ne servent que des aperçus flous aux clients anonymes —
+dans ce cas la pile n'est pas affichée. Pas d'upload ni de Sta.sh.
 
 ## 1. Enregistrer l'application côté DeviantArt
 
@@ -29,7 +41,7 @@ favori (l'API v1 n'expose que l'ajout), upload/sta.sh, mode hors-ligne.
 2. Type **Public** (mobile/natif, pas de `client_secret`).
 3. Redirect URI à whitelister tel quel : `devious://oauth2redirect`
    (affiché aussi dans l'écran « Compte » de l'app).
-4. Scopes : `basic`, `browse`, `user`, `collection`.
+4. Scopes : `basic`, `browse`, `user`, `collection`, `message`.
 
 ## 2. Fournir le client id
 
@@ -50,8 +62,9 @@ flutter test
 flutter run --dart-define=DEVIANTART_CLIENT_ID=<client_id>
 ```
 
-Sur un appareil, le redirect `devious://` est capté par
-`CallbackActivity` (déclaré dans `android/app/src/main/AndroidManifest.xml`).
+La WebView de connexion intercepte elle-même le redirect `devious://` : aucun
+schéma n'est exposé aux autres navigateurs, et les cookies sont effacés après
+la connexion.
 
 ## 4. Compiler l'APK sur GitHub Actions
 
@@ -88,9 +101,12 @@ lib/src/app_scope.dart     API + auth accessibles aux routes
 lib/src/api.dart           client /api/v1/oauth2
 lib/src/auth.dart          PKCE, refresh, stockage des jetons
 lib/src/pkce.dart          verifier / challenge (testé RFC 7636)
-lib/src/media.dart         URLs d'image (media + repli legacy)
-lib/src/screens/           flux, tags, détail, compte, login
-test/                      PKCE, parsing des deviations, formatage
+lib/src/media.dart         URLs d'image + vidéo (media + repli legacy)
+lib/src/stack.dart         fichiers supplémentaires (additionalMedia)
+lib/src/vault.dart         coffre local chiffré (AES-GCM)
+lib/src/privacy.dart       masque du sélecteur d'apps
+lib/src/screens/           flux, tags, détail, coffre, réglages, login
+test/                      PKCE, parsing, piles, formatage
 ```
 
 ## Notes d'API
@@ -100,6 +116,8 @@ test/                      PKCE, parsing des deviations, formatage
 - Images : objet `media` (`baseUri` + suffixe + `?token=`), repli sur
   `content` / `preview` / `thumbs` pour les anciennes deviations.
 - Un `User-Agent` est envoyé : l'API rejette les clients qui n'en envoient pas.
+- Multi-images : `additionalMedia` dans la page publique ; l'API OAuth ne
+  renvoie que le premier fichier.
 - Jetons : 1 h ; refresh token 3 mois.
 
 ## Licence et usage

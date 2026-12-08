@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:http/http.dart' as http;
 
 import 'api.dart';
@@ -18,6 +17,20 @@ const _tokenEndpoint = 'https://www.deviantart.com/oauth2/token';
 const _authorizeEndpoint = 'https://www.deviantart.com/oauth2/authorize';
 
 enum AuthStatus { loading, signedOut, signedIn }
+
+/// Une demande d'autorisation PKCE en cours. Le vérificateur reste en mémoire
+/// jusqu'à l'échange du code : il ne doit jamais transiter par l'URL.
+class AuthorizeRequest {
+  const AuthorizeRequest({
+    required this.url,
+    required this.state,
+    required this.verifier,
+  });
+
+  final Uri url;
+  final String state;
+  final String verifier;
+}
 
 class AuthException implements Exception {
   AuthException(this.message);
@@ -135,7 +148,10 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  Future<void> signIn() async {
+  /// Prépare la page d'autorisation OAuth. La page est ensuite ouverte dans
+  /// la WebView de l'app : aucun navigateur externe n'est sollicité, donc rien
+  /// n'est laissé dans son historique ni dans ses cookies.
+  AuthorizeRequest beginSignIn() {
     if (!isConfigured) {
       throw AuthException(
         'Aucun client id configuré. Rebuild avec --dart-define=DEVIANTART_CLIENT_ID=...',
@@ -146,7 +162,7 @@ class AuthController extends ChangeNotifier {
     final challenge = codeChallenge(verifier);
     final requestState = createState();
 
-    final authorizeUrl = Uri.parse(_authorizeEndpoint).replace(queryParameters: {
+    final url = Uri.parse(_authorizeEndpoint).replace(queryParameters: {
       'response_type': 'code',
       'client_id': deviantArtClientId,
       'redirect_uri': deviantArtRedirectUri,
@@ -156,23 +172,23 @@ class AuthController extends ChangeNotifier {
       'code_challenge_method': 'S256',
     });
 
-    final String result;
-    try {
-      result = await FlutterWebAuth2.authenticate(
-        url: authorizeUrl.toString(),
-        callbackUrlScheme: 'devious',
-      );
-    } on Exception {
-      throw AuthException('Connexion annulée.');
-    }
+    return AuthorizeRequest(url: url, state: requestState, verifier: verifier);
+  }
 
-    final params = Uri.parse(result).queryParameters;
+  /// Termine la connexion à partir de l'URL de redirection interceptée par la
+  /// WebView (`devious://oauth2redirect?code=...`).
+  Future<void> finishSignIn(
+    Uri callback, {
+    required AuthorizeRequest request,
+  }) async {
+    final params = callback.queryParameters;
     if (params['error'] != null) {
       throw AuthException(
-        params['error_description'] ?? 'Autorisation refusée (${params['error']}).',
+        params['error_description'] ??
+            'Autorisation refusée (${params['error']}).',
       );
     }
-    if (params['state'] != requestState) {
+    if (params['state'] != request.state) {
       throw AuthException('Réponse inattendue : état OAuth invalide.');
     }
     final code = params['code'];
@@ -184,7 +200,7 @@ class AuthController extends ChangeNotifier {
       'grant_type': 'authorization_code',
       'client_id': deviantArtClientId,
       'code': code,
-      'code_verifier': verifier,
+      'code_verifier': request.verifier,
       'redirect_uri': deviantArtRedirectUri,
     });
 

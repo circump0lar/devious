@@ -3,9 +3,10 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'models.dart';
+import 'stack.dart';
 
 const apiBase = 'https://www.deviantart.com/api/v1/oauth2';
-const userAgent = 'Devious/1.1 (Android; third-party DeviantArt client)';
+const userAgent = 'Devious/1.2 (Android; third-party DeviantArt client)';
 
 class ApiException implements Exception {
   ApiException(this.message, [this.status = 0]);
@@ -21,6 +22,9 @@ class DeviantArtApi {
   DeviantArtApi({http.Client? client}) : _client = client ?? http.Client();
 
   final http.Client _client;
+
+  /// Piles déjà résolues pendant la session (une page HTML par deviation).
+  final Map<String, List<Deviation>> _stacks = {};
 
   Map<String, String> _headers(String token) => {
         'Accept': 'application/json',
@@ -335,6 +339,45 @@ class DeviantArtApi {
       throw ApiException('Deviation introuvable.');
     }
     return deviation;
+  }
+
+  /// Fichiers supplémentaires d'une publication multi-images.
+  ///
+  /// L'API ne renvoie que le premier fichier : on lit `additionalMedia` dans
+  /// la page publique, puis on réutilise son objet `media` (mêmes jetons).
+  Future<List<Deviation>> stack(Deviation deviation) async {
+    if (deviation.stack.length > 1) return deviation.stack;
+
+    final cached = _stacks[deviation.id];
+    if (cached != null) return cached;
+
+    final pageUrl = deviation.url;
+    if (pageUrl == null || pageUrl.isEmpty) return const [];
+
+    final http.Response response;
+    try {
+      response = await _client.get(
+        Uri.parse(pageUrl),
+        headers: {
+          'User-Agent': userAgent,
+          'Accept': 'text/html,application/xhtml+xml',
+          'Accept-Language': 'en-US,en;q=0.9',
+        },
+      ).timeout(const Duration(seconds: 20));
+    } on Exception {
+      return const [];
+    }
+    if (response.statusCode != 200) return const [];
+
+    final extras = parseAdditionalMedia(
+      utf8.decode(response.bodyBytes, allowMalformed: true),
+      deviation,
+    );
+    if (extras.isEmpty) return const [];
+
+    final stack = [deviation, ...extras];
+    _stacks[deviation.id] = stack;
+    return stack;
   }
 
   /// URL de l'original, uniquement si l'artiste autorise le téléchargement.

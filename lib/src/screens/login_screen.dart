@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../app_scope.dart';
+import '../auth.dart';
 import '../i18n.dart';
+import 'oauth_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -16,12 +18,17 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _signIn() async {
     final auth = AppScope.of(context).auth;
+    final navigator = Navigator.of(context);
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      await auth.signIn();
+      final request = auth.beginSignIn();
+      final success = await navigator.push<bool>(
+        MaterialPageRoute<bool>(builder: (_) => OAuthScreen(request: request)),
+      );
+      if (success != true) throw AuthException('Connexion annulée.');
     } on Exception catch (error) {
       if (!mounted) return;
       setState(() => _error = error.toString());

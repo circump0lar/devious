@@ -5,6 +5,7 @@ import '../i18n.dart';
 import '../settings.dart';
 import '../widgets/cached_image.dart';
 import 'about_screen.dart';
+import 'vault_screen.dart';
 
 const _accentChoices = <(String, int)>[
   ('DeviantArt', 0xFF05CC47),
@@ -100,6 +101,12 @@ class SettingsScreen extends StatelessWidget {
                   settings.setThemeMode(selection.first),
             ),
           ),
+          SwitchListTile(
+            title: Text(context.t('settings.amoled')),
+            subtitle: Text(context.t('settings.amoledHint')),
+            value: settings.amoled,
+            onChanged: settings.setAmoled,
+          ),
           const SizedBox(height: 8),
           _Section(title: context.t('settings.layout')),
           Padding(
@@ -147,6 +154,22 @@ class SettingsScreen extends StatelessWidget {
             title: Text(context.t('settings.matureWarning')),
             value: settings.matureWarning,
             onChanged: settings.setMatureWarning,
+          ),
+          _Section(title: context.t('settings.privacy')),
+          SwitchListTile(
+            title: Text(context.t('settings.privacyMode')),
+            subtitle: Text(context.t('settings.privacyHint')),
+            value: settings.privacyMode,
+            onChanged: settings.setPrivacyMode,
+          ),
+          ListTile(
+            leading: const Icon(Icons.lock_outline),
+            title: Text(context.t('settings.vault')),
+            subtitle: Text(context.t('settings.vaultHint')),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const VaultScreen()),
+            ),
           ),
           _Section(title: context.t('settings.data')),
           SwitchListTile(

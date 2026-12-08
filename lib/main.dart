@@ -5,6 +5,7 @@ import 'src/api.dart';
 import 'src/app_scope.dart';
 import 'src/auth.dart';
 import 'src/i18n.dart';
+import 'src/privacy.dart';
 import 'src/screens/home_shell.dart';
 import 'src/screens/login_screen.dart';
 import 'src/settings.dart';
@@ -33,13 +34,22 @@ class _DeviousAppState extends State<DeviousApp> {
   void initState() {
     super.initState();
     _auth.restore();
+    _syncPrivacy();
+    widget.settings.addListener(_syncPrivacy);
   }
 
   @override
   void dispose() {
+    widget.settings.removeListener(_syncPrivacy);
     _auth.dispose();
     _api.dispose();
     super.dispose();
+  }
+
+  /// Le canal natif n'a pas besoin d'être rappelé à chaque rebuild, seulement
+  /// quand le réglage change.
+  void _syncPrivacy() {
+    PrivacyController.setEnabled(widget.settings.privacyMode);
   }
 
   ThemeMode get _mode {
@@ -84,8 +94,13 @@ class _DeviousAppState extends State<DeviousApp> {
                     brightness: Brightness.dark,
                     seed: seed,
                     useDynamic: settings.dynamicColor,
+                    amoled: settings.amoled,
                   ),
                   themeMode: _mode,
+                  builder: (context, child) => PrivacyShield(
+                    enabled: settings.privacyMode,
+                    child: child ?? const SizedBox.shrink(),
+                  ),
                   home: switch (_auth.status) {
                     AuthStatus.loading => const SplashScreen(),
                     AuthStatus.signedOut => const LoginScreen(),

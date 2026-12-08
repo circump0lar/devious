@@ -4,6 +4,9 @@
     <application
         android:label="Devious"
         android:name="${applicationName}"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:usesCleartextTraffic="false"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"
@@ -24,18 +27,8 @@
             </intent-filter>
         </activity>
 
-        <!-- Reçoit le retour OAuth (devious://oauth2redirect) depuis le navigateur. -->
-        <activity
-            android:name="com.linusu.flutter_web_auth_2.CallbackActivity"
-            android:exported="true"
-            android:taskAffinity="">
-            <intent-filter android:label="flutter_web_auth_2">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="devious" />
-            </intent-filter>
-        </activity>
+        <!-- La connexion OAuth se fait dans une WebView interne : plus aucun
+             schéma personnalisé n'est exposé aux navigateurs. -->
 
         <meta-data
             android:name="flutterEmbedding"

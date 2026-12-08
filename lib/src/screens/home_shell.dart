@@ -12,6 +12,7 @@ import 'settings_screen.dart';
 import 'subscriptions_screen.dart';
 import 'tag_screen.dart';
 import 'user_search_screen.dart';
+import 'vault_screen.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
@@ -193,6 +194,11 @@ class _AppDrawer extends StatelessWidget {
               leading: const Icon(Icons.person_search_outlined),
               title: Text(context.t('nav.search')),
               onTap: () => onPush(const UserSearchScreen()),
+            ),
+            ListTile(
+              leading: const Icon(Icons.lock_outline),
+              title: Text(context.t('nav.vault')),
+              onTap: () => onPush(const VaultScreen()),
             ),
             ListTile(
               leading: const Icon(Icons.photo_library_outlined),

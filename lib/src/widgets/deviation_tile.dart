@@ -76,6 +76,24 @@ class DeviationTile extends StatelessWidget {
                   image,
                   if (overlay != null)
                     Positioned(top: 4, right: 4, child: overlay!),
+                  if (deviation.stack.length > 1)
+                    Positioned(
+                      bottom: 6,
+                      right: 6,
+                      child: _MediaBadge(
+                        icon: Icons.collections_outlined,
+                        label: '${deviation.stack.length}',
+                      ),
+                    ),
+                  if (deviation.isVideo)
+                    Positioned(
+                      bottom: 6,
+                      left: 6,
+                      child: _MediaBadge(
+                        icon: Icons.play_arrow,
+                        label: null,
+                      ),
+                    ),
                   if (deviation.isMature && !obscure)
                     Positioned(
                       top: 6,
@@ -144,6 +162,43 @@ class DeviationTile extends StatelessWidget {
                 ],
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Petit badge « pile d'images » ou « vidéo » sur la vignette.
+class _MediaBadge extends StatelessWidget {
+  const _MediaBadge({required this.icon, required this.label});
+
+  final IconData icon;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.black54,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: label == null ? 4 : 6,
+          vertical: 2,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: Colors.white),
+            if (label != null) ...[
+              const SizedBox(width: 2),
+              Text(
+                label!,
+                style: const TextStyle(color: Colors.white, fontSize: 10),
+              ),
+            ],
           ],
         ),
       ),

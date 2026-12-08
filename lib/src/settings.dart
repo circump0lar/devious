@@ -61,6 +61,12 @@ class AppSettings extends ChangeNotifier {
 
   bool get offlineCache => _data['offlineCache'] != false;
 
+  /// Fond noir pur en thème sombre (écrans OLED).
+  bool get amoled => _data['amoled'] == true;
+
+  /// Masque le contenu de l'app dans le sélecteur d'applications.
+  bool get privacyMode => _data['privacy'] == true;
+
   int get gridColumns {
     final value = _data['gridColumns'];
     if (value is int && value >= 2 && value <= 4) return value;
@@ -120,6 +126,10 @@ class AppSettings extends ChangeNotifier {
   void setDataSaver(bool value) => _write('dataSaver', value);
 
   void setOfflineCache(bool value) => _write('offlineCache', value);
+
+  void setAmoled(bool value) => _write('amoled', value);
+
+  void setPrivacyMode(bool value) => _write('privacy', value);
 
   void setGridColumns(int value) => _write('gridColumns', value.clamp(2, 4));
 

@@ -7,35 +7,39 @@ import 'models.dart';
 /// Les anciennes deviations portent encore des URLs prêtes dans `content` /
 /// `preview` / `thumbs`, et certaines soumissions multi-images n'ont pas de
 /// `content` du tout : chaque recherche a donc une chaîne de repli.
+String? mediaUrlForType(DeviationMedia? media, DeviationMediaType type) {
+  final base = media?.baseUri;
+  if (media == null || base == null) return null;
+
+  final buffer = StringBuffer(base);
+  final transform = type.transform;
+  if (transform != null) {
+    buffer.write(transform.replaceAll('<prettyName>', media.prettyName ?? ''));
+  }
+
+  if (media.tokens.isNotEmpty) {
+    final rawIndex = type.tokenIndex;
+    final index = rawIndex != null && rawIndex >= 0 && rawIndex < media.tokens.length
+        ? rawIndex
+        : 0;
+    buffer.write(buffer.toString().contains('?') ? '&' : '?');
+    buffer.write('token=');
+    buffer.write(media.tokens[index]);
+  }
+
+  return buffer.toString();
+}
+
 String? buildMediaUrl(
   DeviationMedia? media, [
   List<String> preferredTypes = const ['fullview', 'preview'],
 ]) {
-  final base = media?.baseUri;
-  if (media == null || base == null) return null;
+  if (media == null || media.baseUri == null) return null;
 
   for (final name in preferredTypes) {
     final match = media.types.where((entry) => entry.type == name);
     if (match.isEmpty) continue;
-
-    final type = match.first;
-    final buffer = StringBuffer(base);
-    final transform = type.transform;
-    if (transform != null) {
-      buffer.write(transform.replaceAll('<prettyName>', media.prettyName ?? ''));
-    }
-
-    if (media.tokens.isNotEmpty) {
-      final rawIndex = type.tokenIndex;
-      final index = rawIndex != null && rawIndex >= 0 && rawIndex < media.tokens.length
-          ? rawIndex
-          : 0;
-      buffer.write(buffer.toString().contains('?') ? '&' : '?');
-      buffer.write('token=');
-      buffer.write(media.tokens[index]);
-    }
-
-    return buffer.toString();
+    return mediaUrlForType(media, match.first);
   }
 
   return null;
@@ -102,6 +106,21 @@ String? deviationImageUrl(
 
   return buildMediaUrl(deviation.media, const ['preview', 'fullview']);
 }
+
+/// Meilleur fichier vidéo disponible, du plus léger au plus lourd selon
+/// l'économiseur de données.
+String? deviationVideoUrl(Deviation deviation, {bool small = false}) {
+  final usable = deviation.videos
+      .where((video) => video.src.startsWith('http'))
+      .toList(growable: false);
+  if (usable.isEmpty) return null;
+  usable.sort((a, b) => a.width.compareTo(b.width));
+  return (small ? usable.first : usable.last).src;
+}
+
+/// Vignette affichée en attendant la lecture d'une vidéo.
+String? deviationVideoPoster(Deviation deviation) =>
+    deviationImageUrl(deviation, full: false);
 
 /// Ratio largeur / hauteur d'une vignette, 1 par défaut.
 double deviationAspectRatio(Deviation deviation) {

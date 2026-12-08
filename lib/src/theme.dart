@@ -9,12 +9,27 @@ ThemeData buildTheme(
   required Brightness brightness,
   Color? seed,
   bool useDynamic = true,
+  bool amoled = false,
 }) {
-  final scheme = (useDynamic ? dynamicScheme : null) ??
+  var scheme = (useDynamic ? dynamicScheme : null) ??
       ColorScheme.fromSeed(
         seedColor: seed ?? seedColor,
         brightness: brightness,
       );
+
+  // AMOLED : le noir pur évite d'allumer les pixels des dalles OLED, mais
+  // seulement quand l'app est réellement en thème sombre.
+  if (amoled && brightness == Brightness.dark) {
+    scheme = scheme.copyWith(
+      surface: Colors.black,
+      surfaceDim: Colors.black,
+      surfaceContainerLowest: Colors.black,
+      surfaceContainerLow: const Color(0xFF070707),
+      surfaceContainer: const Color(0xFF0B0B0B),
+      surfaceContainerHigh: const Color(0xFF101010),
+      surfaceContainerHighest: const Color(0xFF171717),
+    );
+  }
 
   return ThemeData(
     colorScheme: scheme,
@@ -22,7 +37,7 @@ ThemeData buildTheme(
     appBarTheme: AppBarTheme(
       backgroundColor: scheme.surface,
       foregroundColor: scheme.onSurface,
-      surfaceTintColor: scheme.surfaceTint,
+      surfaceTintColor: amoled ? Colors.transparent : scheme.surfaceTint,
       centerTitle: false,
     ),
     cardTheme: CardThemeData(

@@ -4,7 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../auth.dart';
 import '../i18n.dart';
 
-const appVersion = '1.1.0';
+const appVersion = '1.2.0';
 const repositoryUrl = 'https://github.com/noctyris/deviantart';
 
 class AboutScreen extends StatelessWidget {

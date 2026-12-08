@@ -57,6 +57,7 @@ const _fr = <String, String>{
   'nav.search': 'Deviants',
   'nav.settings': 'Réglages',
   'nav.about': 'À propos',
+  'nav.vault': 'Coffre-fort',
   'action.logout': 'Se déconnecter',
   'action.retry': 'Réessayer',
   'action.cancel': 'Annuler',
@@ -109,6 +110,31 @@ const _fr = <String, String>{
   'detail.fullscreen': 'Plein écran',
   'detail.published': 'Publié le {date}',
   'detail.downloadable': 'Téléchargeable',
+  'detail.stackCount': '{index} / {total}',
+  'vault.title': 'Coffre-fort',
+  'vault.empty':
+      'Le coffre est vide.\nAjoute une image avec « Garder hors-ligne » sur une '
+          'deviation.',
+  'vault.hint':
+      'Les fichiers sont chiffrés dans l’espace privé de l’app : la galerie du '
+          'téléphone et les autres apps ne peuvent pas les lire.',
+  'vault.add': 'Garder hors-ligne',
+  'vault.remove': 'Retirer du coffre',
+  'vault.added': 'Gardé dans le coffre chiffré',
+  'vault.removed': 'Retiré du coffre',
+  'vault.clear': 'Vider le coffre',
+  'vault.clearConfirm':
+      'Supprimer définitivement toutes les images du coffre ?',
+  'vault.cleared': 'Coffre vidé',
+  'vault.error': 'Impossible d’écrire dans le coffre chiffré.',
+  'vault.unsupported': 'Les vidéos ne peuvent pas être gardées hors-ligne.',
+  'vault.view': 'Voir',
+  'vault.savedAt': 'Enregistré le {date}',
+  'vault.count': '{n} image(s)',
+  'video.unsupported': 'Vidéo indisponible.',
+  'video.fullscreen': 'Plein écran',
+  'action.delete': 'Supprimer',
+  'action.confirm': 'Confirmer',
   'subs.title': 'Abonnements',
   'subs.empty': 'Tu ne suis personne pour l’instant.',
   'subs.watch': 'Suivre',
@@ -144,6 +170,8 @@ const _fr = <String, String>{
   'settings.system': 'Système',
   'settings.light': 'Clair',
   'settings.dark': 'Sombre',
+  'settings.amoled': 'Noir AMOLED',
+  'settings.amoledHint': 'Fond noir pur quand le thème sombre est actif',
   'settings.dynamic': 'Couleurs dynamiques (Material You)',
   'settings.accent': 'Couleur d’accent',
   'settings.layout': 'Affichage',
@@ -162,6 +190,13 @@ const _fr = <String, String>{
   'settings.navigation': 'Navigation',
   'settings.tabs': 'Onglets du bas',
   'settings.tabsHint': 'Choisis les sections affichées en bas de l’écran',
+  'settings.privacy': 'Confidentialité',
+  'settings.privacyMode': 'Mode privé',
+  'settings.privacyHint':
+      'Masque l’aperçu de l’app dans le sélecteur d’apps. Les captures '
+          'd’écran restent possibles.',
+  'settings.vault': 'Coffre-fort chiffré',
+  'settings.vaultHint': 'Images gardées hors-ligne, invisibles pour la galerie',
   'settings.account': 'Compte',
   'about.title': 'À propos',
   'about.version': 'Version {version}',
@@ -174,8 +209,11 @@ const _fr = <String, String>{
   'auth.pitch':
       'Un client Android non officiel pour DeviantArt, construit sur l’API publique.',
   'auth.privacy':
-      'La connexion se fait sur deviantart.com, dans ton navigateur. L’app ne '
-          'voit jamais ton mot de passe.',
+      'La connexion se fait dans une fenêtre intégrée à l’app, sans navigateur '
+          'externe. L’app ne voit jamais ton mot de passe.',
+  'auth.webviewTitle': 'Connexion à DeviantArt',
+  'auth.webviewHint':
+      'Connexion intégrée à l’app. Aucune trace dans ton navigateur.',
   'auth.noClientId':
       'Aucun client id à la compilation.\nRebuild avec :\n'
           'flutter build apk --dart-define=DEVIANTART_CLIENT_ID=<id>',
@@ -193,6 +231,7 @@ const _en = <String, String>{
   'nav.search': 'Deviants',
   'nav.settings': 'Settings',
   'nav.about': 'About',
+  'nav.vault': 'Vault',
   'action.logout': 'Sign out',
   'action.retry': 'Retry',
   'action.cancel': 'Cancel',
@@ -244,6 +283,29 @@ const _en = <String, String>{
   'detail.fullscreen': 'Full screen',
   'detail.published': 'Published {date}',
   'detail.downloadable': 'Downloadable',
+  'detail.stackCount': '{index} / {total}',
+  'vault.title': 'Vault',
+  'vault.empty':
+      'The vault is empty.\nUse “Keep offline” on a deviation to add an image.',
+  'vault.hint':
+      'Files are encrypted in the app’s private storage: the phone gallery '
+          'and other apps cannot read them.',
+  'vault.add': 'Keep offline',
+  'vault.remove': 'Remove from vault',
+  'vault.added': 'Saved to the encrypted vault',
+  'vault.removed': 'Removed from the vault',
+  'vault.clear': 'Empty the vault',
+  'vault.clearConfirm': 'Permanently delete every image in the vault?',
+  'vault.cleared': 'Vault emptied',
+  'vault.error': 'Could not write to the encrypted vault.',
+  'vault.unsupported': 'Videos cannot be kept offline.',
+  'vault.view': 'View',
+  'vault.savedAt': 'Saved {date}',
+  'vault.count': '{n} image(s)',
+  'video.unsupported': 'Video unavailable.',
+  'video.fullscreen': 'Full screen',
+  'action.delete': 'Delete',
+  'action.confirm': 'Confirm',
   'subs.title': 'Watching',
   'subs.empty': 'You are not watching anyone yet.',
   'subs.watch': 'Watch',
@@ -279,6 +341,8 @@ const _en = <String, String>{
   'settings.system': 'System',
   'settings.light': 'Light',
   'settings.dark': 'Dark',
+  'settings.amoled': 'AMOLED black',
+  'settings.amoledHint': 'Pure black background when dark theme is active',
   'settings.dynamic': 'Dynamic colors (Material You)',
   'settings.accent': 'Accent color',
   'settings.layout': 'Layout',
@@ -297,6 +361,12 @@ const _en = <String, String>{
   'settings.navigation': 'Navigation',
   'settings.tabs': 'Bottom tabs',
   'settings.tabsHint': 'Pick the sections shown at the bottom of the screen',
+  'settings.privacy': 'Privacy',
+  'settings.privacyMode': 'Private mode',
+  'settings.privacyHint':
+      'Hides the app preview in the app switcher. Screenshots still work.',
+  'settings.vault': 'Encrypted vault',
+  'settings.vaultHint': 'Offline images the gallery cannot see',
   'settings.account': 'Account',
   'about.title': 'About',
   'about.version': 'Version {version}',
@@ -309,8 +379,11 @@ const _en = <String, String>{
   'auth.pitch':
       'An unofficial Android client for DeviantArt, built on the public API.',
   'auth.privacy':
-      'Sign-in happens on deviantart.com in your browser. The app never sees '
-          'your password.',
+      'Sign-in happens in a window inside the app, with no external browser. '
+          'The app never sees your password.',
+  'auth.webviewTitle': 'Sign in to DeviantArt',
+  'auth.webviewHint':
+      'Sign-in happens inside the app. Nothing is left in your browser.',
   'auth.noClientId':
       'No client id at build time.\nRebuild with:\n'
           'flutter build apk --dart-define=DEVIANTART_CLIENT_ID=<id>',

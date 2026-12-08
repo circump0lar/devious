@@ -1,4 +1,6 @@
 
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:gal/gal.dart';
 import 'package:http/http.dart' as http;
@@ -11,8 +13,11 @@ import '../format.dart';
 import '../i18n.dart';
 import '../media.dart';
 import '../models.dart';
+import '../vault.dart';
 import '../widgets/cached_image.dart';
+import '../widgets/video_view.dart';
 import 'gallery_screen.dart';
+import 'vault_screen.dart';
 
 class DetailScreen extends StatefulWidget {
   const DetailScreen({super.key, required this.deviationId});
@@ -31,6 +36,11 @@ class _DetailScreenState extends State<DetailScreen> {
   bool _downloading = false;
   int? _favourites;
   bool _revealed = false;
+  bool _inVault = false;
+  bool _vaultBusy = false;
+  int _page = 0;
+  List<Deviation>? _stack;
+  final PageController _pageController = PageController();
 
   List<CommentSummary> _comments = const [];
   bool _commentsLoading = true;
@@ -42,13 +52,26 @@ class _DetailScreenState extends State<DetailScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     final scope = AppScope.of(context);
     try {
       final token = await scope.auth.accessToken();
       final deviation = await scope.api.deviation(widget.deviationId, token: token);
       if (!mounted) return;
-      setState(() => _deviation = deviation);
+      setState(() {
+        _deviation = deviation;
+        _stack = null;
+        _page = 0;
+      });
+      if (_pageController.hasClients) _pageController.jumpToPage(0);
+      unawaited(_refreshVault(deviation));
+      unawaited(_loadStack(deviation));
       await Future.wait([_loadComments(token), _loadSimilar(token)]);
     } on Exception catch (error) {
       if (!mounted) return;
@@ -260,6 +283,88 @@ class _DetailScreenState extends State<DetailScreen> {
     messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
+  /// Les piles vivent dans la page publique : on les charge en arrière-plan,
+  /// et on les saute en économiseur de données (la page pèse ~1 Mo).
+  Future<void> _loadStack(Deviation deviation) async {
+    final scope = AppScope.of(context);
+    if (scope.settings.dataSaver || deviation.stack.length > 1) return;
+    try {
+      final stack = await scope.api.stack(deviation);
+      if (!mounted || stack.length < 2 || _deviation?.id != deviation.id) {
+        return;
+      }
+      setState(() {
+        _stack = stack;
+        _page = 0;
+      });
+    } on Exception {
+      // Une pile illisible ne doit pas gêner l'affichage de l'image principale.
+    }
+  }
+
+  Future<void> _refreshVault(Deviation deviation) async {
+    final present = await VaultStore.instance.contains(deviation.id);
+    if (!mounted) return;
+    if (present != _inVault) setState(() => _inVault = present);
+  }
+
+  /// Garde l'image plein format, chiffrée, dans l'espace privé de l'app.
+  Future<void> _toggleVault(Deviation deviation) async {
+    if (_vaultBusy) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    final unsupported = context.t('vault.unsupported');
+    final failed = context.t('vault.error');
+    final added = context.t('vault.added');
+    final removed = context.t('vault.removed');
+    final view = context.t('vault.view');
+
+    if (deviation.isVideo) {
+      messenger.showSnackBar(SnackBar(content: Text(unsupported)));
+      return;
+    }
+
+    setState(() => _vaultBusy = true);
+    try {
+      if (_inVault) {
+        await VaultStore.instance.remove(deviation.id);
+        if (!mounted) return;
+        setState(() => _inVault = false);
+        messenger.showSnackBar(SnackBar(content: Text(removed)));
+        return;
+      }
+
+      final url = deviationImageUrl(deviation, full: true);
+      if (url == null) throw ApiException(failed);
+      final response = await http.get(Uri.parse(url));
+      if (response.statusCode != 200) {
+        throw ApiException('Échec du téléchargement (${response.statusCode}).');
+      }
+      final saved = await VaultStore.instance.save(
+        deviation,
+        response.bodyBytes,
+      );
+      if (!saved) throw ApiException(failed);
+      if (!mounted) return;
+      setState(() => _inVault = true);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(added),
+          action: SnackBarAction(
+            label: view,
+            onPressed: () => navigator.push(
+              MaterialPageRoute<void>(builder: (_) => const VaultScreen()),
+            ),
+          ),
+        ),
+      );
+    } on Exception catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      if (mounted) setState(() => _vaultBusy = false);
+    }
+  }
+
   Future<void> _openExternal(String? url) async {
     final uri = url == null ? null : Uri.tryParse(url);
     if (uri == null) return;
@@ -306,11 +411,6 @@ class _DetailScreenState extends State<DetailScreen> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final deviation = _deviation;
-    final settings = AppScope.of(context).settings;
-    final obscure = deviation != null &&
-        deviation.isMature &&
-        settings.matureWarning &&
-        !_revealed;
 
     return Scaffold(
       appBar: AppBar(
@@ -349,7 +449,7 @@ class _DetailScreenState extends State<DetailScreen> {
                   onRefresh: _load,
                   child: ListView(
                     children: [
-                      _image(deviation, scheme, obscure),
+                      _mediaSection(deviation, scheme),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                         child: Column(
@@ -388,14 +488,160 @@ class _DetailScreenState extends State<DetailScreen> {
     );
   }
 
-  Widget _image(Deviation deviation, ColorScheme scheme, bool obscure) {
+  /// Une deviation peut regrouper plusieurs images/vidéos : on les affiche
+  /// en piles swipeables, avec un compteur et des points de position.
+  Widget _mediaSection(Deviation deviation, ColorScheme scheme) {
+    final items = _stack ??
+        (deviation.isStack ? deviation.stack : <Deviation>[deviation]);
+
+    if (items.length == 1) {
+      return _mediaItem(items.first, scheme);
+    }
+
+    final ratio = deviationAspectRatio(items[_page.clamp(0, items.length - 1)]);
+    return AspectRatio(
+      aspectRatio: ratio.clamp(0.6, 1.8),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          PageView.builder(
+            controller: _pageController,
+            itemCount: items.length,
+            onPageChanged: (index) => setState(() => _page = index),
+            itemBuilder: (context, index) => _mediaItem(
+              items[index],
+              scheme,
+              fill: true,
+            ),
+          ),
+          Positioned(
+            top: 10,
+            right: 10,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.black54,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                child: Text(
+                  context.t('detail.stackCount', {
+                    'index': _page + 1,
+                    'total': items.length,
+                  }),
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
+                ),
+              ),
+            ),
+          ),
+          if (items.length <= 8)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 10,
+              child: Center(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.black45,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 6,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (var index = 0; index < items.length; index++)
+                          Container(
+                            margin: const EdgeInsets.symmetric(horizontal: 2),
+                            width: index == _page ? 16 : 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: index == _page
+                                  ? Colors.white
+                                  : Colors.white54,
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _mediaItem(Deviation item, ColorScheme scheme, {bool fill = false}) {
+    final settings = AppScope.of(context).settings;
+    final obscure = item.isMature && settings.matureWarning && !_revealed;
+
+    if (item.isVideo && !obscure) {
+      return DeviationVideoPlayer(
+        deviation: item,
+        dataSaver: settings.dataSaver,
+      );
+    }
+
+    return _image(item, scheme, obscure, fill: fill);
+  }
+
+  Widget _image(
+    Deviation deviation,
+    ColorScheme scheme,
+    bool obscure, {
+    bool fill = false,
+  }) {
     final uri = deviationImageUrl(deviation, full: true);
+
+    final Widget content;
     if (uri == null) {
-      return AspectRatio(
-        aspectRatio: 1,
-        child: ColoredBox(
-          color: scheme.surfaceContainerHighest,
-          child: Center(child: Text(context.t('state.empty'))),
+      content = Center(child: Text(context.t('state.empty')));
+    } else if (obscure) {
+      content = Center(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.visibility_off_outlined,
+                color: scheme.onSurface,
+                size: 40,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                context.t('detail.matureBody'),
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 12),
+              FilledButton.tonal(
+                onPressed: () => setState(() => _revealed = true),
+                child: Text(context.t('detail.show')),
+              ),
+            ],
+          ),
+        ),
+      );
+    } else {
+      content = GestureDetector(
+        onTap: () => _openFullscreen(uri),
+        child: InteractiveViewer(
+          minScale: 1,
+          maxScale: 4,
+          child: Hero(
+            tag: 'deviation-${deviation.id}',
+            child: CachedImage(
+              url: uri,
+              fit: BoxFit.contain,
+              cache: AppScope.of(context).settings.offlineCache,
+            ),
+          ),
         ),
       );
     }
@@ -405,50 +651,13 @@ class _DetailScreenState extends State<DetailScreen> {
         ? (source.width / source.height).clamp(0.5, 2.0)
         : 1.0;
 
-    return ColoredBox(
+    final box = ColoredBox(
       color: scheme.surfaceContainerHighest,
-      child: AspectRatio(
-        aspectRatio: ratio,
-        child: obscure
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.visibility_off_outlined, color: scheme.onSurface, size: 40),
-                      const SizedBox(height: 10),
-                      Text(
-                        context.t('detail.matureBody'),
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                      const SizedBox(height: 12),
-                      FilledButton.tonal(
-                        onPressed: () => setState(() => _revealed = true),
-                        child: Text(context.t('detail.show')),
-                      ),
-                    ],
-                  ),
-                ),
-              )
-            : GestureDetector(
-                onTap: () => _openFullscreen(uri),
-                child: InteractiveViewer(
-                  minScale: 1,
-                  maxScale: 4,
-                  child: Hero(
-                    tag: 'deviation-${deviation.id}',
-                    child: CachedImage(
-                      url: uri,
-                      fit: BoxFit.contain,
-                      cache: AppScope.of(context).settings.offlineCache,
-                    ),
-                  ),
-                ),
-              ),
-      ),
+      child: content,
     );
+
+    if (fill) return box;
+    return AspectRatio(aspectRatio: ratio, child: box);
   }
 
   Widget _authorRow(Deviation deviation, ThemeData theme, ColorScheme scheme) {
@@ -522,17 +731,32 @@ class _DetailScreenState extends State<DetailScreen> {
       spacing: 10,
       runSpacing: 10,
       children: [
-        FilledButton.tonalIcon(
-          onPressed: _downloading ? null : () => _chooseDownload(deviation),
-          icon: _downloading
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.download),
-          label: Text(context.t('detail.download')),
-        ),
+        if (!deviation.isVideo)
+          FilledButton.tonalIcon(
+            onPressed: _downloading ? null : () => _chooseDownload(deviation),
+            icon: _downloading
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.download),
+            label: Text(context.t('detail.download')),
+          ),
+        if (!deviation.isVideo)
+          OutlinedButton.icon(
+            onPressed: _vaultBusy ? null : () => _toggleVault(deviation),
+            icon: _vaultBusy
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Icon(_inVault ? Icons.lock : Icons.lock_outline),
+            label: Text(
+              _inVault ? context.t('vault.remove') : context.t('vault.add'),
+            ),
+          ),
         OutlinedButton.icon(
           onPressed: () => _copyLink(deviation),
           icon: const Icon(Icons.link),
