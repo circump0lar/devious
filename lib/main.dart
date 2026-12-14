@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -10,6 +12,7 @@ import 'src/screens/home_shell.dart';
 import 'src/screens/login_screen.dart';
 import 'src/settings.dart';
 import 'src/theme.dart';
+import 'src/vault.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -36,6 +39,7 @@ class _DeviousAppState extends State<DeviousApp> {
   void initState() {
     super.initState();
     _auth.restore();
+    unawaited(VaultStore.instance.warmUp());
     _syncPrivacy();
     widget.settings.addListener(_syncPrivacy);
   }

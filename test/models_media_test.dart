@@ -84,4 +84,19 @@ void main() {
     expect(deviation.isStack, isFalse);
     expect(deviation.stack, isEmpty);
   });
+
+  test('lit is_favourited pour initialiser le cœur du détail', () {
+    final favourited = Deviation.tryParse({
+      'deviationid': 'd1',
+      'title': 'Favori',
+      'is_favourited': true,
+    })!;
+    final plain = Deviation.tryParse({
+      'deviationid': 'd2',
+      'title': 'Pas favori',
+    })!;
+
+    expect(favourited.isFavourited, isTrue);
+    expect(plain.isFavourited, isFalse);
+  });
 }

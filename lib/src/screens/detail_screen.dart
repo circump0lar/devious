@@ -52,6 +52,7 @@ class _DetailScreenState extends State<DetailScreen> {
   Deviation? _deviation;
   String? _error;
   bool _faving = false;
+  bool _moving = false;
   bool _faved = false;
   bool _downloading = false;
   int? _favourites;
@@ -101,6 +102,8 @@ class _DetailScreenState extends State<DetailScreen> {
       setState(() {
         _deviation = deviation;
         _error = null;
+        _faved = deviation.isFavourited;
+        _favourites = deviation.favourites;
         _stack = null;
         _page = 0;
         _description = null;
@@ -135,6 +138,7 @@ class _DetailScreenState extends State<DetailScreen> {
       _similar = const [];
       _faved = false;
       _favourites = null;
+      _moving = false;
       _revealed = false;
       _inVault = false;
       _stack = null;
@@ -174,7 +178,7 @@ class _DetailScreenState extends State<DetailScreen> {
 
   Future<void> _toggleFave() async {
     final deviation = _deviation;
-    if (deviation == null || _faving) return;
+    if (deviation == null || _faving || _moving) return;
 
     final scope = AppScope.of(context);
     final messenger = ScaffoldMessenger.of(context);
@@ -241,16 +245,25 @@ class _DetailScreenState extends State<DetailScreen> {
         child: ListView(
           shrinkWrap: true,
           children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+              child: Text(
+                context.t('detail.folder'),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
             ListTile(
               leading: const Icon(Icons.folder_off_outlined),
-              title: Text(context.t('detail.folder')),
+              title: Text(context.t('fav.noFolder')),
               onTap: () => Navigator.of(context).pop<String>(_folderPickerNone),
             ),
             for (final folder in folders)
               ListTile(
                 leading: const Icon(Icons.folder_outlined),
                 title: Text(folder.name),
-                subtitle: folder.size > 0 ? Text('${folder.size}') : null,
+                subtitle: folder.size > 0
+                    ? Text(context.t('gallery.workCount', {'n': folder.size}))
+                    : null,
                 onTap: () => Navigator.of(context).pop<String>(folder.id),
               ),
           ],
@@ -260,6 +273,92 @@ class _DetailScreenState extends State<DetailScreen> {
 
     if (result is! String) return _folderPickerCancelled;
     return result;
+  }
+
+  /// Déplace le favori vers un autre dossier. Le dossier d'origine est lu via
+  /// `/deviation/metadata` (`ext_collection`).
+  Future<void> _moveFave() async {
+    final deviation = _deviation;
+    if (deviation == null || _faving || _moving) return;
+
+    final scope = AppScope.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _moving = true);
+    try {
+      final token = await scope.auth.accessToken();
+      final current = await scope.api.favouriteFolders(
+        deviation.id,
+        token: token,
+      );
+      if (!mounted) return;
+      if (current.isEmpty) {
+        messenger.showSnackBar(
+          SnackBar(content: Text(context.t('fav.noFolder'))),
+        );
+        return;
+      }
+
+      final all = await scope.api.collectionFolders(null, token: token);
+      if (!mounted) return;
+      final currentIds = current.map((folder) => folder.id).toSet();
+      final targets = all
+          .where((folder) => !currentIds.contains(folder.id))
+          .toList(growable: false);
+      if (targets.isEmpty) {
+        messenger.showSnackBar(
+          SnackBar(content: Text(context.t('fav.noOtherFolder'))),
+        );
+        return;
+      }
+
+      final target = await showModalBottomSheet<FolderSummary>(
+        context: context,
+        showDragHandle: true,
+        builder: (context) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+                child: Text(
+                  context.t('fav.moveTo'),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              for (final folder in targets)
+                ListTile(
+                  leading: const Icon(Icons.folder_outlined),
+                  title: Text(folder.name),
+                  subtitle: folder.size > 0
+                      ? Text(
+                          context.t('gallery.workCount', {'n': folder.size}),
+                        )
+                      : null,
+                  onTap: () => Navigator.of(context).pop(folder),
+                ),
+            ],
+          ),
+        ),
+      );
+      if (target == null || !mounted) return;
+
+      await scope.api.moveFave(
+        deviation.id,
+        token: token,
+        sourceFolderId: current.first.id,
+        targetFolderId: target.id,
+      );
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(context.t('fav.moved', {'folder': target.name})),
+        ),
+      );
+    } on Exception catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      if (mounted) setState(() => _moving = false);
+    }
   }
 
   Future<void> _download(Deviation deviation, {required bool original}) async {
@@ -663,9 +762,21 @@ class _DetailScreenState extends State<DetailScreen> {
               onPressed: () => _copyLink(deviation),
               icon: const Icon(Icons.link),
             ),
+            if (_faved)
+              IconButton(
+                tooltip: context.t('fav.moveTo'),
+                onPressed: _faving || _moving ? null : _moveFave,
+                icon: _moving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.drive_file_move_outlined),
+              ),
             IconButton(
               tooltip: _faved ? context.t('detail.unfave') : context.t('detail.fave'),
-              onPressed: _faving ? null : _toggleFave,
+              onPressed: _faving || _moving ? null : _toggleFave,
               icon: _faving
                   ? const SizedBox(
                       width: 18,

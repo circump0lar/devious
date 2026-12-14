@@ -175,6 +175,7 @@ class Deviation {
     this.publishedTime,
     this.isMature = false,
     this.isDownloadable = false,
+    this.isFavourited = false,
     this.excerpt,
     this.thumbs = const [],
     this.preview,
@@ -200,6 +201,7 @@ class Deviation {
   final String? publishedTime;
   final bool isMature;
   final bool isDownloadable;
+  final bool isFavourited;
   final String? excerpt;
   final List<DeviationImage> thumbs;
   final DeviationImage? preview;
@@ -266,6 +268,7 @@ class Deviation {
       publishedTime: _string(json['published_time']),
       isMature: _bool(json['is_mature']),
       isDownloadable: _bool(json['is_downloadable']),
+      isFavourited: _bool(json['is_favourited']),
       excerpt: _string(json['excerpt']),
       thumbs: thumbs,
       preview: DeviationImage.tryParse(json['preview']),

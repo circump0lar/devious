@@ -28,7 +28,7 @@ android {
         // flutter_secure_storage demande Android 23+ ; 24 est la cible sûre.
         minSdk = 24
         targetSdk = flutter.targetSdkVersion
-        // Un tag v1.2.3 fixe la version ; sur une branche on garde celle de pubspec.
+        // Un tag v1.2.4 fixe la version ; sur une branche on garde celle de pubspec.
         val tagVersion = System.getenv("GIT_TAG")
             ?.takeIf { it.startsWith("v") }
             ?.removePrefix("v")

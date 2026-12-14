@@ -6,9 +6,9 @@ import '../i18n.dart';
 
 const appVersion = String.fromEnvironment(
   'APP_VERSION',
-  defaultValue: '1.2.3',
+  defaultValue: '1.2.4',
 );
-const repositoryUrl = 'https://github.com/noctyris/devious';
+const repositoryUrl = 'https://github.com/circump0lar/devious';
 
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});

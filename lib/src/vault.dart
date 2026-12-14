@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -71,13 +73,24 @@ class VaultStore {
 
   static const _keyName = 'devious.vault.key.v1';
   static const _ivLength = 16;
+
+  /// En dessous de cette taille, chiffrer sur place coûte moins cher que de
+  /// lancer un isolate. Au-dessus (une image), on sort du thread UI.
+  static const _isolateThreshold = 32 * 1024;
+
+  /// Une grille de coffre demande toutes ses images d'un coup : on limite le
+  /// nombre de déchiffrements simultanés pour ne pas saturer la mémoire.
+  static const _maxParallelCrypto = 2;
+  static int _runningCrypto = 0;
+  static final List<Completer<void>> _cryptoQueue = [];
+
   static const _storage = FlutterSecureStorage();
 
-  enc.Encrypter? _encrypter;
+  String? _keyBase64;
   Directory? _directory;
 
-  Future<enc.Encrypter?> _crypto() async {
-    final cached = _encrypter;
+  Future<String?> _key() async {
+    final cached = _keyBase64;
     if (cached != null) return cached;
 
     try {
@@ -87,10 +100,7 @@ class VaultStore {
         raw = base64Encode(bytes);
         await _storage.write(key: _keyName, value: raw);
       }
-      final key = enc.Key.fromBase64(raw);
-      return _encrypter = enc.Encrypter(
-        enc.AES(key, mode: enc.AESMode.gcm),
-      );
+      return _keyBase64 = raw;
     } on Exception {
       return null;
     }
@@ -98,13 +108,20 @@ class VaultStore {
 
   final _secure = Random.secure();
 
+  /// Prépare la clé du Keystore et le dossier en tâche de fond : le premier
+  /// enregistrement ou la première ouverture du coffre n'attend plus.
+  Future<void> warmUp() async {
+    await _key();
+    await _dir();
+  }
+
   Future<Directory?> _dir() async {
     final cached = _directory;
     if (cached != null) return cached;
     try {
       final base = await getApplicationSupportDirectory();
       final dir = Directory('${base.path}/vault');
-      if (!dir.existsSync()) dir.createSync(recursive: true);
+      if (!await dir.exists()) await dir.create(recursive: true);
       return _directory = dir;
     } on Exception {
       return null;
@@ -114,27 +131,59 @@ class VaultStore {
   File _file(Directory dir, String id, String extension) =>
       File('${dir.path}/$id.$extension');
 
-  Future<void> _writeEncrypted(
-    File file,
-    enc.Encrypter crypto,
-    List<int> bytes,
-  ) async {
+  static enc.Encrypter _encrypter(String keyBase64) => enc.Encrypter(
+        enc.AES(enc.Key.fromBase64(keyBase64), mode: enc.AESMode.gcm),
+      );
+
+  /// Chiffrement pur, sans état : il peut tourner dans un isolate.
+  static Uint8List _encryptSync(String keyBase64, Uint8List bytes) {
     final iv = enc.IV.fromSecureRandom(_ivLength);
-    final encrypted = crypto.encryptBytes(bytes, iv: iv);
-    final output = BytesBuilder(copy: false)
-      ..add(iv.bytes)
-      ..add(encrypted.bytes);
-    await file.writeAsBytes(output.takeBytes(), flush: true);
+    final encrypted = _encrypter(keyBase64).encryptBytes(bytes, iv: iv);
+    final output = Uint8List(_ivLength + encrypted.bytes.length);
+    output.setRange(0, _ivLength, iv.bytes);
+    output.setRange(_ivLength, output.length, encrypted.bytes);
+    return output;
   }
 
-  Future<Uint8List?> _readEncrypted(File file, enc.Encrypter crypto) async {
-    if (!file.existsSync()) return null;
+  static Uint8List? _decryptSync(String keyBase64, Uint8List raw) {
+    if (raw.length <= _ivLength) return null;
+    final iv = enc.IV(raw.sublist(0, _ivLength));
+    final encrypted = enc.Encrypted(raw.sublist(_ivLength));
+    return Uint8List.fromList(
+      _encrypter(keyBase64).decryptBytes(encrypted, iv: iv),
+    );
+  }
+
+  static Future<T> _cryptoJob<T>(Future<T> Function() job) async {
+    if (_runningCrypto >= _maxParallelCrypto) {
+      final wait = Completer<void>();
+      _cryptoQueue.add(wait);
+      await wait.future;
+    }
+    _runningCrypto++;
+    try {
+      return await job();
+    } finally {
+      _runningCrypto--;
+      if (_cryptoQueue.isNotEmpty) _cryptoQueue.removeAt(0).complete();
+    }
+  }
+
+  Future<void> _writeEncrypted(File file, String key, Uint8List bytes) async {
+    final data = bytes.length < _isolateThreshold
+        ? _encryptSync(key, bytes)
+        : await _cryptoJob(() => Isolate.run(() => _encryptSync(key, bytes)));
+    await file.writeAsBytes(data, flush: true);
+  }
+
+  Future<Uint8List?> _readEncrypted(File file, String key) async {
+    if (!await file.exists()) return null;
     try {
       final raw = await file.readAsBytes();
       if (raw.length <= _ivLength) return null;
-      final iv = enc.IV(raw.sublist(0, _ivLength));
-      final encrypted = enc.Encrypted(raw.sublist(_ivLength));
-      return Uint8List.fromList(crypto.decryptBytes(encrypted, iv: iv));
+      return raw.length < _isolateThreshold
+          ? _decryptSync(key, raw)
+          : await _cryptoJob(() => Isolate.run(() => _decryptSync(key, raw)));
     } catch (_) {
       // Fichier corrompu, clé perdue ou mauvais format : on l'ignore plutôt
       // que de faire planter tout l'écran du coffre.
@@ -145,14 +194,14 @@ class VaultStore {
   Future<bool> contains(String deviationId) async {
     final dir = await _dir();
     if (dir == null) return false;
-    return _file(dir, deviationId, 'meta').existsSync() &&
-        _file(dir, deviationId, 'image').existsSync();
+    return await _file(dir, deviationId, 'meta').exists() &&
+        await _file(dir, deviationId, 'image').exists();
   }
 
   Future<bool> save(Deviation deviation, Uint8List bytes) async {
-    final crypto = await _crypto();
+    final key = await _key();
     final dir = await _dir();
-    if (crypto == null || dir == null || bytes.isEmpty) return false;
+    if (key == null || dir == null || bytes.isEmpty) return false;
 
     final source = deviation.content ?? deviation.preview;
     final item = VaultItem(
@@ -168,12 +217,12 @@ class VaultStore {
     try {
       await _writeEncrypted(
         _file(dir, deviation.id, 'image'),
-        crypto,
+        key,
         bytes,
       );
       await _writeEncrypted(
         _file(dir, deviation.id, 'meta'),
-        crypto,
+        key,
         utf8.encode(jsonEncode(item.toJson())),
       );
       return true;
@@ -183,18 +232,18 @@ class VaultStore {
   }
 
   Future<List<VaultItem>> list() async {
-    final crypto = await _crypto();
+    final key = await _key();
     final dir = await _dir();
-    if (crypto == null || dir == null) return const [];
+    if (key == null || dir == null) return const [];
 
     final items = <VaultItem>[];
     try {
-      for (final entity in dir.listSync()) {
+      await for (final entity in dir.list()) {
         if (entity is! File || !entity.path.endsWith('.meta')) continue;
         final name = entity.uri.pathSegments.last;
         final id = name.substring(0, name.length - '.meta'.length);
-        if (!_file(dir, id, 'image').existsSync()) continue;
-        final raw = await _readEncrypted(entity, crypto);
+        if (!await _file(dir, id, 'image').exists()) continue;
+        final raw = await _readEncrypted(entity, key);
         if (raw == null) continue;
         final item = VaultItem.tryParse(
           jsonDecode(utf8.decode(raw)),
@@ -210,10 +259,10 @@ class VaultStore {
   }
 
   Future<Uint8List?> imageBytes(String deviationId) async {
-    final crypto = await _crypto();
+    final key = await _key();
     final dir = await _dir();
-    if (crypto == null || dir == null) return null;
-    return _readEncrypted(_file(dir, deviationId, 'image'), crypto);
+    if (key == null || dir == null) return null;
+    return _readEncrypted(_file(dir, deviationId, 'image'), key);
   }
 
   Future<void> remove(String deviationId) async {
@@ -222,7 +271,7 @@ class VaultStore {
     for (final extension in const ['image', 'meta']) {
       final file = _file(dir, deviationId, extension);
       try {
-        if (file.existsSync()) await file.delete();
+        if (await file.exists()) await file.delete();
       } on FileSystemException {
         // Fichier déjà supprimé : rien à faire.
       }
@@ -233,8 +282,8 @@ class VaultStore {
     final dir = await _dir();
     if (dir == null) return;
     try {
-      for (final entity in dir.listSync()) {
-        if (entity is File) entity.deleteSync();
+      await for (final entity in dir.list()) {
+        if (entity is File) await entity.delete();
       }
     } on FileSystemException {
       // Suppression partielle : le prochain list() ignorera les restes.
@@ -246,9 +295,9 @@ class VaultStore {
     if (dir == null) return 0;
     var total = 0;
     try {
-      for (final entity in dir.listSync()) {
+      await for (final entity in dir.list()) {
         if (entity is! File || !entity.path.endsWith('.image')) continue;
-        total += entity.lengthSync();
+        total += await entity.length();
       }
     } on FileSystemException {
       // Fichier disparu : on garde le total déjà calculé.

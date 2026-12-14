@@ -242,6 +242,9 @@ class DeviantArtApi {
       '/gallery/folders',
       {
         if (username != null && username.isNotEmpty) 'username': username,
+        'calculate_size': 'true',
+        'filter_empty_folder': 'false',
+        'offset': '0',
         'limit': '50',
       },
       token,
@@ -296,11 +299,51 @@ class DeviantArtApi {
       '/collections/folders',
       {
         if (username != null && username.isNotEmpty) 'username': username,
+        'calculate_size': 'true',
+        'offset': '0',
         'limit': '50',
       },
       token,
     );
     return _list(payload['results'], FolderSummary.tryParse);
+  }
+
+  /// Dossiers dans lesquels cette deviation est déjà en favori.
+  Future<List<FolderSummary>> favouriteFolders(
+    String deviationId, {
+    required String token,
+  }) async {
+    final payload = await _get(
+      '/deviation/metadata',
+      {
+        'deviationids[]': deviationId,
+        'ext_collection': 'true',
+      },
+      token,
+    );
+    final metadata = payload['metadata'];
+    if (metadata is! List || metadata.isEmpty) return const [];
+    final first = metadata.first;
+    if (first is! Map) return const [];
+    return _list(first['collections'], FolderSummary.tryParse);
+  }
+
+  /// Déplace un favori d'un dossier vers un autre.
+  Future<void> moveFave(
+    String deviationId, {
+    required String token,
+    required String sourceFolderId,
+    required String targetFolderId,
+  }) async {
+    await _post(
+      '/collections/folders/move_deviations',
+      {
+        'source_folderid': sourceFolderId,
+        'target_folderid': targetFolderId,
+        'deviationids[]': deviationId,
+      },
+      token,
+    );
   }
 
   /// Ajoute aux favoris. Renvoie le nouveau total de favoris.

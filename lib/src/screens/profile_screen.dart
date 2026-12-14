@@ -8,6 +8,7 @@ import '../links.dart';
 import '../models.dart';
 import 'deviantart_web_screen.dart';
 import 'favorites_screen.dart';
+import 'gallery_categories_screen.dart';
 import 'gallery_screen.dart';
 import 'subscriptions_screen.dart';
 
@@ -259,6 +260,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: () => _open(
+              GalleryCategoriesScreen(username: profile.username),
+            ),
+            icon: const Icon(Icons.folder_copy_outlined),
+            label: Text(context.t('profile.categories')),
           ),
           if (profile.bio != null) ...[
             const SizedBox(height: 20),

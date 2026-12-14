@@ -7,10 +7,13 @@ import '../widgets/deviation_feed_view.dart';
 
 /// Galerie d'un deviant (`/gallery/all`) avec ses dossiers.
 class GalleryScreen extends StatefulWidget {
-  const GalleryScreen({super.key, this.username});
+  const GalleryScreen({super.key, this.username, this.initialFolderId});
 
   /// `null` → la galerie du compte connecté.
   final String? username;
+
+  /// Catégorie ouverte directement depuis le profil.
+  final String? initialFolderId;
 
   @override
   State<GalleryScreen> createState() => _GalleryScreenState();
@@ -18,23 +21,27 @@ class GalleryScreen extends StatefulWidget {
 
 class _GalleryScreenState extends State<GalleryScreen> {
   List<FolderSummary> _folders = const [];
+  String? _foldersError;
   String? _folderId;
 
   @override
   void initState() {
     super.initState();
+    _folderId = widget.initialFolderId;
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadFolders());
   }
 
   Future<void> _loadFolders() async {
     final scope = AppScope.of(context);
+    if (mounted) setState(() => _foldersError = null);
     try {
       final token = await scope.auth.accessToken();
       final folders = await scope.api.galleryFolders(widget.username, token: token);
       if (!mounted) return;
       setState(() => _folders = folders);
-    } on Exception {
-      // Sans dossiers, la vue « Tout » suffit.
+    } on Exception catch (error) {
+      if (!mounted) return;
+      setState(() => _foldersError = error.toString());
     }
   }
 
@@ -64,26 +71,68 @@ class _GalleryScreenState extends State<GalleryScreen> {
   }
 
   Widget? _header() {
-    if (_folders.isEmpty) return null;
-    return SizedBox(
-      height: 40,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: _folders.length + 1,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final folder = index == 0 ? null : _folders[index - 1];
-          return ChoiceChip(
-            label: Text(
-              folder == null
-                  ? context.t('gallery.all')
-                  : (folder.size > 0 ? '${folder.name} · ${folder.size}' : folder.name),
+    if (_folders.isEmpty) {
+      if (_foldersError == null) return null;
+      return Row(
+        children: [
+          const Icon(Icons.folder_off_outlined, size: 16),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              context.t('gallery.categoriesUnavailable'),
+              style: Theme.of(context).textTheme.bodySmall,
             ),
-            selected: folder?.id == _folderId,
-            onSelected: (_) => setState(() => _folderId = folder?.id),
-          );
-        },
-      ),
+          ),
+          TextButton(
+            onPressed: _loadFolders,
+            child: Text(context.t('action.retry')),
+          ),
+        ],
+      );
+    }
+    final theme = Theme.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(
+              Icons.folder_outlined,
+              size: 16,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              context.t('gallery.categories'),
+              style: theme.textTheme.labelLarge,
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        SizedBox(
+          height: 40,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: _folders.length + 1,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (context, index) {
+              final folder = index == 0 ? null : _folders[index - 1];
+              return ChoiceChip(
+                label: Text(
+                  folder == null
+                      ? context.t('gallery.all')
+                      : (folder.size > 0
+                          ? '${folder.name} · ${folder.size}'
+                          : folder.name),
+                ),
+                selected: folder?.id == _folderId,
+                onSelected: (_) => setState(() => _folderId = folder?.id),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 
@@ -94,7 +143,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
         title: Text(
           widget.username == null
               ? context.t('nav.gallery')
-              : widget.username!,
+              : '${widget.username} · ${context.t('gallery.title')}',
         ),
       ),
       body: DeviationFeedView(

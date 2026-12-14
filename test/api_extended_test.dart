@@ -90,6 +90,74 @@ void main() {
     expect(captured!.bodyFields.containsKey('folderid'), isFalse);
   });
 
+  test('moveFave poste source, cible et liste des deviations', () async {
+    http.Request? captured;
+    final api = apiAnswering(
+      {'success': true},
+      onRequest: (request) => captured = request,
+    );
+
+    await api.moveFave(
+      'uuid-1',
+      token: 'tok',
+      sourceFolderId: 'folder-1',
+      targetFolderId: 'folder-2',
+    );
+
+    expect(captured!.method, 'POST');
+    expect(
+      captured!.url.path,
+      endsWith('/collections/folders/move_deviations'),
+    );
+    expect(captured!.bodyFields['source_folderid'], 'folder-1');
+    expect(captured!.bodyFields['target_folderid'], 'folder-2');
+    expect(captured!.bodyFields['deviationids[]'], 'uuid-1');
+  });
+
+  test('favouriteFolders lit ext_collection pour le dossier courant', () async {
+    var seen = '';
+    final api = apiAnswering(
+      {
+        'metadata': [
+          {
+            'deviationid': 'uuid-1',
+            'collections': [
+              {'folderid': 'f1', 'name': 'Inspiration'},
+            ],
+          },
+        ],
+      },
+      onRequest: (request) => seen = request.url.toString(),
+    );
+
+    final folders = await api.favouriteFolders('uuid-1', token: 'tok');
+
+    expect(seen, contains('/deviation/metadata'));
+    expect(seen, contains('ext_collection=true'));
+    expect(folders.single.id, 'f1');
+    expect(folders.single.name, 'Inspiration');
+  });
+
+  test('les listes de dossiers demandent leurs tailles', () async {
+    var galleryQuery = '';
+    var collectionQuery = '';
+    final galleryApi = apiAnswering(
+      {'results': <Object>[]},
+      onRequest: (request) => galleryQuery = request.url.toString(),
+    );
+    final collectionApi = apiAnswering(
+      {'results': <Object>[]},
+      onRequest: (request) => collectionQuery = request.url.toString(),
+    );
+
+    await galleryApi.galleryFolders('someone', token: 'tok');
+    await collectionApi.collectionFolders(null, token: 'tok');
+
+    expect(galleryQuery, contains('calculate_size=true'));
+    expect(galleryQuery, contains('filter_empty_folder=false'));
+    expect(collectionQuery, contains('calculate_size=true'));
+  });
+
   test('collectionFolders lit folderid, name et size', () async {
     final api = apiAnswering({
       'results': [
