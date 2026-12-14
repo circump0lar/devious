@@ -184,24 +184,7 @@ class SettingsScreen extends StatelessWidget {
             value: settings.offlineCache,
             onChanged: settings.setOfflineCache,
           ),
-          ListTile(
-            leading: const Icon(Icons.cleaning_services_outlined),
-            title: Text(context.t('settings.clearCache')),
-            trailing: FutureBuilder<int>(
-              future: ImageCacheStore.instance.size(),
-              builder: (context, snapshot) {
-                final bytes = snapshot.data ?? 0;
-                if (bytes <= 0) return const SizedBox.shrink();
-                return Text('${(bytes / 1048576).toStringAsFixed(1)} Mo');
-              },
-            ),
-            onTap: () async {
-              final messenger = ScaffoldMessenger.of(context);
-              final cleared = context.t('settings.cacheCleared');
-              await ImageCacheStore.instance.clear();
-              messenger.showSnackBar(SnackBar(content: Text(cleared)));
-            },
-          ),
+          const _CacheTile(),
           _Section(title: context.t('settings.navigation')),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
@@ -267,6 +250,54 @@ class SettingsScreen extends StatelessWidget {
       default:
         return 'nav.feed';
     }
+  }
+}
+
+/// La taille du cache doit se relire après nettoyage : un FutureBuilder créé
+/// à chaque build ne se rafraîchissait jamais.
+class _CacheTile extends StatefulWidget {
+  const _CacheTile();
+
+  @override
+  State<_CacheTile> createState() => _CacheTileState();
+}
+
+class _CacheTileState extends State<_CacheTile> {
+  Future<int>? _size;
+
+  @override
+  void initState() {
+    super.initState();
+    _size = ImageCacheStore.instance.size();
+  }
+
+  void _refresh() {
+    setState(() => _size = ImageCacheStore.instance.size());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      leading: const Icon(Icons.cleaning_services_outlined),
+      title: Text(context.t('settings.clearCache')),
+      trailing: FutureBuilder<int>(
+        future: _size,
+        builder: (context, snapshot) {
+          final bytes = snapshot.data ?? 0;
+          if (bytes <= 0) return const SizedBox.shrink();
+          final size = (bytes / 1048576).toStringAsFixed(1);
+          return Text(context.t('settings.megabytes', {'size': size}));
+        },
+      ),
+      onTap: () async {
+        final messenger = ScaffoldMessenger.of(context);
+        final cleared = context.t('settings.cacheCleared');
+        await ImageCacheStore.instance.clear();
+        if (!mounted) return;
+        messenger.showSnackBar(SnackBar(content: Text(cleared)));
+        _refresh();
+      },
+    );
   }
 }
 

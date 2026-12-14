@@ -94,7 +94,12 @@ class _HomeShellState extends State<HomeShell> {
       ),
       body: IndexedStack(
         index: tabs.indexOf(active),
-        children: [for (final tab in tabs) _tabBody(tab)],
+        children: [
+          // Une clé par onglet : changer l'ordre des onglets ne fait pas
+          // passer l'état d'un écran à un autre.
+          for (final tab in tabs)
+            KeyedSubtree(key: ValueKey(tab), child: _tabBody(tab)),
+        ],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: tabs.indexOf(active),

@@ -73,10 +73,15 @@ class _DeviationFeedViewState extends State<DeviationFeedView> {
 
   void removeItem(String deviationId) {
     if (!mounted) return;
+    final remaining = _items
+        .where((deviation) => deviation.id != deviationId)
+        .toList(growable: false);
+    if (remaining.length == _items.length) return;
     setState(() {
-      _items = _items
-          .where((deviation) => deviation.id != deviationId)
-          .toList(growable: false);
+      _items = remaining;
+      // La liste serveur décale la suite d'un cran : recaler l'offset évite de
+      // sauter la deviation suivante au prochain chargement.
+      if (_nextOffset > 0) _nextOffset -= 1;
     });
   }
 
@@ -105,10 +110,6 @@ class _DeviationFeedViewState extends State<DeviationFeedView> {
       final page = await widget.loader(reset ? 0 : _nextOffset, _pageSize);
       if (!mounted || id != _requestId) return;
 
-      if (!reset && _pending.isEmpty && _items.isNotEmpty) {
-        // Défilement normal : on ajoute à la suite.
-      }
-
       setState(() {
         if (reset && _items.isNotEmpty && page.items.isNotEmpty) {
           final freshIds = page.items.map((item) => item.id).toSet();
@@ -118,7 +119,10 @@ class _DeviationFeedViewState extends State<DeviationFeedView> {
                 .where((item) => !_items.any((seen) => seen.id == item.id))
                 .toList(growable: false);
             _loading = false;
-            _hasMore = true;
+            // La page de rafraîchissement est consommée : sans avancer
+            // l'offset, le défilement rechargerait les mêmes éléments.
+            _nextOffset = page.nextOffset;
+            _hasMore = page.hasMore;
             return;
           }
         }

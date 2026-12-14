@@ -20,9 +20,21 @@ import 'gallery_screen.dart';
 import 'vault_screen.dart';
 
 class DetailScreen extends StatefulWidget {
-  const DetailScreen({super.key, required this.deviationId});
+  const DetailScreen({
+    super.key,
+    required this.deviationId,
+    this.queue = const [],
+    this.initialIndex = 0,
+  });
 
   final String deviationId;
+
+  /// Posts voisins, dans l'ordre du flux d'origine : permet de passer de
+  /// l'un à l'autre sans revenir à l'écran d'accueil.
+  final List<String> queue;
+
+  /// Position de [deviationId] dans [queue].
+  final int initialIndex;
 
   @override
   State<DetailScreen> createState() => _DetailScreenState();
@@ -42,6 +54,10 @@ class _DetailScreenState extends State<DetailScreen> {
   List<Deviation>? _stack;
   final PageController _pageController = PageController();
 
+  late int _index;
+  late String _currentId;
+  int _loadId = 0;
+
   List<CommentSummary> _comments = const [];
   bool _commentsLoading = true;
   List<Deviation> _similar = const [];
@@ -49,6 +65,12 @@ class _DetailScreenState extends State<DetailScreen> {
   @override
   void initState() {
     super.initState();
+    final queue = widget.queue;
+    var index = queue.isEmpty ? 0 : widget.initialIndex;
+    if (index < 0) index = 0;
+    if (queue.isNotEmpty && index >= queue.length) index = queue.length - 1;
+    _index = index;
+    _currentId = queue.isEmpty ? widget.deviationId : queue[_index];
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
@@ -59,46 +81,77 @@ class _DetailScreenState extends State<DetailScreen> {
   }
 
   Future<void> _load() async {
+    final requestId = ++_loadId;
+    final deviationId = _currentId;
     final scope = AppScope.of(context);
     try {
       final token = await scope.auth.accessToken();
-      final deviation = await scope.api.deviation(widget.deviationId, token: token);
-      if (!mounted) return;
+      final deviation = await scope.api.deviation(deviationId, token: token);
+      if (!mounted || requestId != _loadId) return;
       setState(() {
         _deviation = deviation;
+        _error = null;
         _stack = null;
         _page = 0;
       });
       if (_pageController.hasClients) _pageController.jumpToPage(0);
       unawaited(_refreshVault(deviation));
       unawaited(_loadStack(deviation));
-      await Future.wait([_loadComments(token), _loadSimilar(token)]);
+      await Future.wait([
+        _loadComments(deviationId, token),
+        _loadSimilar(deviationId, token),
+      ]);
     } on Exception catch (error) {
-      if (!mounted) return;
+      if (!mounted || requestId != _loadId) return;
       setState(() => _error = error.toString());
     }
   }
 
-  Future<void> _loadComments(String token) async {
+  /// Post précédent / suivant dans la file du flux.
+  void _go(int delta) {
+    final queue = widget.queue;
+    final next = _index + delta;
+    if (queue.isEmpty || next < 0 || next >= queue.length) return;
+
+    setState(() {
+      _index = next;
+      _currentId = queue[next];
+      _deviation = null;
+      _error = null;
+      _comments = const [];
+      _commentsLoading = true;
+      _similar = const [];
+      _faved = false;
+      _favourites = null;
+      _revealed = false;
+      _inVault = false;
+      _stack = null;
+      _page = 0;
+    });
+    if (_pageController.hasClients) _pageController.jumpToPage(0);
+    unawaited(_load());
+  }
+
+  Future<void> _loadComments(String deviationId, String token) async {
     final scope = AppScope.of(context);
     try {
-      final comments = await scope.api.comments(widget.deviationId, token: token);
-      if (!mounted) return;
+      final comments = await scope.api.comments(deviationId, token: token);
+      if (!mounted || _deviation?.id != deviationId) return;
       setState(() {
         _comments = comments;
         _commentsLoading = false;
       });
     } on Exception {
-      if (!mounted) return;
+      if (!mounted || _deviation?.id != deviationId) return;
       setState(() => _commentsLoading = false);
     }
   }
 
-  Future<void> _loadSimilar(String token) async {
+  Future<void> _loadSimilar(String deviationId, String token) async {
     final scope = AppScope.of(context);
     try {
-      final similar = await scope.api.moreLikeThis(widget.deviationId, token: token);
-      if (!mounted) return;
+      final similar = await scope.api.moreLikeThis(deviationId, token: token);
+      if (!mounted || _deviation?.id != deviationId) return;
       setState(() => _similar = similar);
     } on Exception {
       // Les suggestions sont optionnelles.
@@ -114,8 +167,9 @@ class _DetailScreenState extends State<DetailScreen> {
 
     String? folderId;
     if (!_faved) {
-      folderId = await _pickFolder();
-      if (folderId == _folderPickerCancelled) return;
+      final folder = await _pickFolder();
+      if (folder == _folderPickerCancelled) return;
+      folderId = folder == _folderPickerNone ? null : folder;
     }
 
     setState(() => _faving = true);
@@ -150,9 +204,11 @@ class _DetailScreenState extends State<DetailScreen> {
   }
 
   static const _folderPickerCancelled = '__cancel__';
+  static const _folderPickerNone = '__none__';
 
-  /// Renvoie l'id du dossier choisi, `null` pour « aucun dossier », ou
-  /// `_folderPickerCancelled` si l'utilisateur ferme la feuille.
+  /// Renvoie l'id du dossier choisi, `_folderPickerNone` pour « aucun
+  /// dossier », ou `_folderPickerCancelled` si l'utilisateur ferme la feuille
+  /// (fermeture qui ne doit jamais ajouter le favori).
   Future<String?> _pickFolder() async {
     final scope = AppScope.of(context);
     List<FolderSummary> folders = const [];
@@ -174,7 +230,7 @@ class _DetailScreenState extends State<DetailScreen> {
             ListTile(
               leading: const Icon(Icons.folder_off_outlined),
               title: Text(context.t('detail.folder')),
-              onTap: () => Navigator.of(context).pop<String?>(null),
+              onTap: () => Navigator.of(context).pop<String>(_folderPickerNone),
             ),
             for (final folder in folders)
               ListTile(
@@ -188,8 +244,8 @@ class _DetailScreenState extends State<DetailScreen> {
       ),
     );
 
-    if (result == null) return null;
-    return result is String ? result : _folderPickerCancelled;
+    if (result is! String) return _folderPickerCancelled;
+    return result;
   }
 
   Future<void> _download(Deviation deviation, {required bool original}) async {
@@ -304,7 +360,7 @@ class _DetailScreenState extends State<DetailScreen> {
 
   Future<void> _refreshVault(Deviation deviation) async {
     final present = await VaultStore.instance.contains(deviation.id);
-    if (!mounted) return;
+    if (!mounted || _deviation?.id != deviation.id) return;
     if (present != _inVault) setState(() => _inVault = present);
   }
 
@@ -380,8 +436,16 @@ class _DetailScreenState extends State<DetailScreen> {
   }
 
   void _openDetail(String id) {
+    final queue = _similar.map((item) => item.id).toList(growable: false);
+    final index = queue.indexOf(id);
     Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => DetailScreen(deviationId: id)),
+      MaterialPageRoute<void>(
+        builder: (_) => DetailScreen(
+          deviationId: id,
+          queue: queue,
+          initialIndex: index < 0 ? 0 : index,
+        ),
+      ),
     );
   }
 
@@ -416,6 +480,18 @@ class _DetailScreenState extends State<DetailScreen> {
       appBar: AppBar(
         title: Text(deviation?.title ?? context.t('app.name')),
         actions: [
+          if (widget.queue.length > 1) ...[
+            IconButton(
+              tooltip: context.t('detail.previous'),
+              onPressed: _index > 0 ? () => _go(-1) : null,
+              icon: const Icon(Icons.chevron_left),
+            ),
+            IconButton(
+              tooltip: context.t('detail.next'),
+              onPressed: _index < widget.queue.length - 1 ? () => _go(1) : null,
+              icon: const Icon(Icons.chevron_right),
+            ),
+          ],
           if (deviation != null) ...[
             IconButton(
               tooltip: context.t('detail.share'),
@@ -449,7 +525,7 @@ class _DetailScreenState extends State<DetailScreen> {
                   onRefresh: _load,
                   child: ListView(
                     children: [
-                      _mediaSection(deviation, scheme),
+                      _swipeableMedia(deviation, scheme),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                         child: Column(
@@ -485,6 +561,28 @@ class _DetailScreenState extends State<DetailScreen> {
                     ],
                   ),
                 ),
+    );
+  }
+
+  /// Balayage horizontal : post précédent / suivant. Désactivé quand la
+  /// publication est elle-même une pile, pour laisser le PageView interne
+  /// gérer le passage d'une image à l'autre.
+  Widget _swipeableMedia(Deviation deviation, ColorScheme scheme) {
+    final media = _mediaSection(deviation, scheme);
+    final stackLength = (_stack ?? deviation.stack).length;
+    if (widget.queue.length < 2 || stackLength > 1) return media;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onHorizontalDragEnd: (details) {
+        final velocity = details.primaryVelocity ?? 0;
+        if (velocity < -250) {
+          _go(1);
+        } else if (velocity > 250) {
+          _go(-1);
+        }
+      },
+      child: media,
     );
   }
 
@@ -582,6 +680,9 @@ class _DetailScreenState extends State<DetailScreen> {
 
     if (item.isVideo && !obscure) {
       return DeviationVideoPlayer(
+        // Une clé par fichier : changer de post recrée le lecteur au lieu de
+        // garder la vidéo (et sa position) du post précédent.
+        key: ValueKey('video-${item.id}'),
         deviation: item,
         dataSaver: settings.dataSaver,
       );
@@ -629,18 +730,17 @@ class _DetailScreenState extends State<DetailScreen> {
         ),
       );
     } else {
+      // Le zoom et le déplacement vivent dans la vue plein écran : garder un
+      // InteractiveViewer ici captait le balayage horizontal, empêchant de
+      // passer au post suivant.
       content = GestureDetector(
         onTap: () => _openFullscreen(uri),
-        child: InteractiveViewer(
-          minScale: 1,
-          maxScale: 4,
-          child: Hero(
-            tag: 'deviation-${deviation.id}',
-            child: CachedImage(
-              url: uri,
-              fit: BoxFit.contain,
-              cache: AppScope.of(context).settings.offlineCache,
-            ),
+        child: Hero(
+          tag: 'deviation-${deviation.id}',
+          child: CachedImage(
+            url: uri,
+            fit: BoxFit.contain,
+            cache: AppScope.of(context).settings.offlineCache,
           ),
         ),
       );

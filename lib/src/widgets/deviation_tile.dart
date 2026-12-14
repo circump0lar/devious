@@ -136,7 +136,8 @@ class DeviationTile extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          deviation.author?.username ?? 'inconnu',
+                          deviation.author?.username ??
+                              context.t('state.unknown'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.labelSmall?.copyWith(

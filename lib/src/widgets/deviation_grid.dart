@@ -45,7 +45,13 @@ class DeviationGrid extends StatelessWidget {
               onTap: () {
                 Navigator.of(context).push(
                   MaterialPageRoute<void>(
-                    builder: (_) => DetailScreen(deviationId: deviation.id),
+                    builder: (_) => DetailScreen(
+                      deviationId: deviation.id,
+                      // Le flux déjà chargé sert de file de navigation : on
+                      // passe au post suivant sans repasser par la grille.
+                      queue: [for (final item in items) item.id],
+                      initialIndex: index,
+                    ),
                   ),
                 );
               },

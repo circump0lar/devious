@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
@@ -27,23 +29,88 @@ class DeviationVideoPlayer extends StatefulWidget {
   State<DeviationVideoPlayer> createState() => _DeviationVideoPlayerState();
 }
 
-class _DeviationVideoPlayerState extends State<DeviationVideoPlayer> {
+class _DeviationVideoPlayerState extends State<DeviationVideoPlayer>
+    with WidgetsBindingObserver {
+  static const _hideDelay = Duration(seconds: 3);
+
   VideoPlayerController? _controller;
   bool _failed = false;
   bool _ready = false;
+  bool _playing = false;
+  bool _controlsVisible = true;
+  Timer? _hideTimer;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _open();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _hideTimer?.cancel();
     final controller = _controller;
     _controller = null;
+    controller?.removeListener(_onPlaybackChanged);
     controller?.dispose();
     super.dispose();
+  }
+
+  /// Couper le son et la lecture quand l'app passe en arrière-plan.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) return;
+    final controller = _controller;
+    if (controller != null && controller.value.isPlaying) {
+      controller.pause();
+    }
+  }
+
+  void _onPlaybackChanged() {
+    final controller = _controller;
+    if (controller == null || !mounted) return;
+    final playing = controller.value.isPlaying;
+    if (playing == _playing) return;
+    _playing = playing;
+    if (playing) {
+      _scheduleHide();
+    } else {
+      _hideTimer?.cancel();
+      _setControlsVisible(true);
+    }
+  }
+
+  void _setControlsVisible(bool visible) {
+    if (!mounted || _controlsVisible == visible) return;
+    setState(() => _controlsVisible = visible);
+  }
+
+  /// Les contrôles disparaissent après quelques secondes de lecture, comme
+  /// dans un lecteur classique ; ils restent affichés quand la vidéo est en
+  /// pause.
+  void _scheduleHide() {
+    _hideTimer?.cancel();
+    if (!mounted || _controller?.value.isPlaying != true) return;
+    _hideTimer = Timer(_hideDelay, () => _setControlsVisible(false));
+  }
+
+  void _onSurfaceTap() {
+    final controller = _controller;
+    if (controller == null) return;
+    if (!controller.value.isPlaying) {
+      _setControlsVisible(true);
+      unawaited(_togglePlay());
+      return;
+    }
+    if (_controlsVisible) {
+      _hideTimer?.cancel();
+      _setControlsVisible(false);
+    } else {
+      _setControlsVisible(true);
+      _scheduleHide();
+    }
   }
 
   Future<void> _open() async {
@@ -62,8 +129,11 @@ class _DeviationVideoPlayerState extends State<DeviationVideoPlayer> {
         await controller.dispose();
         return;
       }
+      controller.addListener(_onPlaybackChanged);
+      _playing = controller.value.isPlaying;
       setState(() => _ready = true);
       if (widget.autoplay) await controller.play();
+      _scheduleHide();
     } on Exception {
       if (!mounted) return;
       setState(() => _failed = true);
@@ -73,13 +143,16 @@ class _DeviationVideoPlayerState extends State<DeviationVideoPlayer> {
   Future<void> _togglePlay() async {
     final controller = _controller;
     if (controller == null || !_ready) return;
+    _hideTimer?.cancel();
     if (controller.value.isPlaying) {
       await controller.pause();
+      _setControlsVisible(true);
     } else {
       if (controller.value.position >= controller.value.duration) {
         await controller.seekTo(Duration.zero);
       }
       await controller.play();
+      _scheduleHide();
     }
   }
 
@@ -171,13 +244,23 @@ class _DeviationVideoPlayerState extends State<DeviationVideoPlayer> {
             Positioned.fill(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: _togglePlay,
+                onTap: _onSurfaceTap,
                 child: const SizedBox.shrink(),
               ),
             ),
             AnimatedBuilder(
               animation: controller,
-              builder: (context, _) => _controls(controller),
+              builder: (context, _) => AnimatedOpacity(
+                opacity:
+                    _controlsVisible || !controller.value.isPlaying ? 1 : 0,
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOut,
+                child: IgnorePointer(
+                  ignoring:
+                      !_controlsVisible && controller.value.isPlaying,
+                  child: _controls(controller),
+                ),
+              ),
             ),
           ],
         ),
@@ -319,15 +402,32 @@ class _VideoFullscreenPageState extends State<VideoFullscreenPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      body: SafeArea(
-        child: Center(
-          child: DeviationVideoPlayer(
-            deviation: widget.deviation,
-            autoplay: widget.autoplay,
-            dataSaver: widget.dataSaver,
-            allowFullscreen: false,
+      body: Stack(
+        children: [
+          SafeArea(
+            child: Center(
+              child: DeviationVideoPlayer(
+                deviation: widget.deviation,
+                autoplay: widget.autoplay,
+                dataSaver: widget.dataSaver,
+                allowFullscreen: false,
+              ),
+            ),
           ),
-        ),
+          SafeArea(
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: IconButton.filledTonal(
+                  tooltip: context.t('action.close'),
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
