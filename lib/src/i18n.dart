@@ -99,6 +99,11 @@ const _fr = <String, String>{
   'detail.downloadOriginal': 'Original',
   'detail.downloadWeb': 'Version web',
   'detail.share': 'Partager',
+  'detail.description': 'Description',
+  'detail.lockedMedia': '{n} fichier(s) supplémentaire(s) indisponible(s) ici',
+  'detail.lockedMediaHint':
+      'DeviantArt réserve ces fichiers aux sessions web. Ouvre la deviation '
+          'sur le site pour les voir.',
   'detail.comments': 'Commentaires',
   'detail.similar': 'Deviations similaires',
   'detail.mature': 'Contenu sensible',
@@ -277,6 +282,11 @@ const _en = <String, String>{
   'detail.downloadOriginal': 'Original',
   'detail.downloadWeb': 'Web version',
   'detail.share': 'Share',
+  'detail.description': 'Description',
+  'detail.lockedMedia': '{n} additional file(s) unavailable here',
+  'detail.lockedMediaHint':
+      'DeviantArt only serves these files to web sessions. Open the deviation '
+          'on the site to view them.',
   'detail.comments': 'Comments',
   'detail.similar': 'More like this',
   'detail.mature': 'Sensitive content',

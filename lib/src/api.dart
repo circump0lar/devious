@@ -23,8 +23,9 @@ class DeviantArtApi {
 
   final http.Client _client;
 
-  /// Piles déjà résolues pendant la session (une page HTML par deviation).
-  final Map<String, List<Deviation>> _stacks = {};
+  /// Pages déjà résolues pendant la session (une par deviation) : fichiers
+  /// supplémentaires et description de l'artiste.
+  final Map<String, DeviationPageData> _pages = {};
 
   Map<String, String> _headers(String token) => {
         'Accept': 'application/json',
@@ -341,18 +342,19 @@ class DeviantArtApi {
     return deviation;
   }
 
-  /// Fichiers supplémentaires d'une publication multi-images.
+  /// Fichiers supplémentaires et description lus dans la page publique.
   ///
-  /// L'API ne renvoie que le premier fichier : on lit `additionalMedia` dans
-  /// la page publique, puis on réutilise son objet `media` (mêmes jetons).
-  Future<List<Deviation>> stack(Deviation deviation) async {
-    if (deviation.stack.length > 1) return deviation.stack;
-
-    final cached = _stacks[deviation.id];
+  /// L'API OAuth ne renvoie que le premier fichier et pas le texte de
+  /// l'artiste : on lit donc l'état initial embarqué dans la page, puis on
+  /// réutilise l'objet `media` de chaque fichier (mêmes jetons).
+  Future<DeviationPageData> pageData(Deviation deviation) async {
+    final cached = _pages[deviation.id];
     if (cached != null) return cached;
 
     final pageUrl = deviation.url;
-    if (pageUrl == null || pageUrl.isEmpty) return const [];
+    if (pageUrl == null || pageUrl.isEmpty) {
+      return const DeviationPageData();
+    }
 
     final http.Response response;
     try {
@@ -365,19 +367,25 @@ class DeviantArtApi {
         },
       ).timeout(const Duration(seconds: 20));
     } on Exception {
-      return const [];
+      return const DeviationPageData();
     }
-    if (response.statusCode != 200) return const [];
+    if (response.statusCode != 200) return const DeviationPageData();
 
-    final extras = parseAdditionalMedia(
+    final data = parseDeviationPage(
       utf8.decode(response.bodyBytes, allowMalformed: true),
       deviation,
     );
-    if (extras.isEmpty) return const [];
+    if (!data.isEmpty) _pages[deviation.id] = data;
+    return data;
+  }
 
-    final stack = [deviation, ...extras];
-    _stacks[deviation.id] = stack;
-    return stack;
+  /// Compatibilité : renvoie la deviation suivie de ses fichiers
+  /// supplémentaires, ou directement `stack` quand l'API la fournit.
+  Future<List<Deviation>> stack(Deviation deviation) async {
+    if (deviation.stack.length > 1) return deviation.stack;
+    final data = await pageData(deviation);
+    if (data.stack.isEmpty) return const [];
+    return [deviation, ...data.stack];
   }
 
   /// URL de l'original, uniquement si l'artiste autorise le téléchargement.

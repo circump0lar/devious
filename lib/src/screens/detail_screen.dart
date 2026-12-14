@@ -9,12 +9,14 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
 import '../app_scope.dart';
+import '../description.dart';
 import '../format.dart';
 import '../i18n.dart';
 import '../media.dart';
 import '../models.dart';
 import '../vault.dart';
 import '../widgets/cached_image.dart';
+import '../widgets/description_view.dart';
 import '../widgets/video_view.dart';
 import 'gallery_screen.dart';
 import 'vault_screen.dart';
@@ -61,6 +63,8 @@ class _DetailScreenState extends State<DetailScreen> {
   List<CommentSummary> _comments = const [];
   bool _commentsLoading = true;
   List<Deviation> _similar = const [];
+  Description? _description;
+  int _lockedMedia = 0;
 
   @override
   void initState() {
@@ -93,10 +97,12 @@ class _DetailScreenState extends State<DetailScreen> {
         _error = null;
         _stack = null;
         _page = 0;
+        _description = null;
+        _lockedMedia = 0;
       });
       if (_pageController.hasClients) _pageController.jumpToPage(0);
       unawaited(_refreshVault(deviation));
-      unawaited(_loadStack(deviation));
+      unawaited(_loadExtras(deviation));
       await Future.wait([
         _loadComments(deviationId, token),
         _loadSimilar(deviationId, token),
@@ -127,6 +133,8 @@ class _DetailScreenState extends State<DetailScreen> {
       _inVault = false;
       _stack = null;
       _page = 0;
+      _description = null;
+      _lockedMedia = 0;
     });
     if (_pageController.hasClients) _pageController.jumpToPage(0);
     unawaited(_load());
@@ -339,23 +347,81 @@ class _DetailScreenState extends State<DetailScreen> {
     messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
-  /// Les piles vivent dans la page publique : on les charge en arrière-plan,
-  /// et on les saute en économiseur de données (la page pèse ~1 Mo).
-  Future<void> _loadStack(Deviation deviation) async {
+  /// La page publique porte les fichiers supplémentaires et la description.
+  /// On la saute en économiseur de données (elle pèse ~1 Mo).
+  Future<void> _loadExtras(Deviation deviation) async {
     final scope = AppScope.of(context);
-    if (scope.settings.dataSaver || deviation.stack.length > 1) return;
+    if (scope.settings.dataSaver) return;
     try {
-      final stack = await scope.api.stack(deviation);
-      if (!mounted || stack.length < 2 || _deviation?.id != deviation.id) {
-        return;
-      }
+      final data = await scope.api.pageData(deviation);
+      if (!mounted || _deviation?.id != deviation.id) return;
       setState(() {
-        _stack = stack;
-        _page = 0;
+        if (deviation.stack.length <= 1 && data.stack.isNotEmpty) {
+          _stack = [deviation, ...data.stack];
+          _page = 0;
+        }
+        _description = data.description.isEmpty ? null : data.description;
+        _lockedMedia = data.lockedCount;
       });
     } on Exception {
-      // Une pile illisible ne doit pas gêner l'affichage de l'image principale.
+      // Une page illisible ne doit pas gêner l'affichage de l'image principale.
     }
+  }
+
+  /// DeviantArt ne sert les fichiers supplémentaires des œuvres matures qu'aux
+  /// sessions web : on explique pourquoi la pile s'arrête au premier fichier.
+  Widget _lockedMediaNotice(Deviation deviation) {
+    if (_lockedMedia < 2) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Card(
+        child: ListTile(
+          leading: const Icon(Icons.lock_outline),
+          title: Text(context.t('detail.lockedMedia', {'n': _lockedMedia})),
+          subtitle: Text(context.t('detail.lockedMediaHint')),
+          trailing: TextButton(
+            onPressed: deviation.url == null
+                ? null
+                : () => _openExternal(deviation.url),
+            child: Text(context.t('action.open')),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _descriptionSection(Deviation deviation, ThemeData theme) {
+    final description = _description;
+    if (description == null || description.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final settings = AppScope.of(context).settings;
+    final obscure = settings.matureWarning &&
+        !_revealed &&
+        (deviation.isMature || description.hasMatureImages);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 22, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            context.t('detail.description'),
+            style: theme.textTheme.titleSmall,
+          ),
+          const SizedBox(height: 8),
+          DescriptionView(
+            description: description,
+            obscure: obscure,
+            cache: settings.offlineCache,
+            onOpenUrl: (url) => _openExternal(url),
+            onOpenImage: _openFullscreen,
+            onReveal: () => setState(() => _revealed = true),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _refreshVault(Deviation deviation) async {
@@ -526,6 +592,7 @@ class _DetailScreenState extends State<DetailScreen> {
                   child: ListView(
                     children: [
                       _swipeableMedia(deviation, scheme),
+                      _lockedMediaNotice(deviation),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                         child: Column(
@@ -555,6 +622,7 @@ class _DetailScreenState extends State<DetailScreen> {
                           ],
                         ),
                       ),
+                      _descriptionSection(deviation, theme),
                       if (_similar.isNotEmpty) _similarSection(theme),
                       _commentsSection(theme, scheme),
                       const SizedBox(height: 24),

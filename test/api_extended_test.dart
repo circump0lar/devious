@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:devious/src/api.dart';
+import 'package:devious/src/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -233,5 +234,76 @@ void main() {
 
     expect(seen, contains('/gallery/folders'));
     expect(seen, contains('username=someone'));
+  });
+
+  test('pageData lit la pile et la description de la page publique', () async {
+    final state = {
+      '@@entities': {
+        'deviationExtended': {
+          '1': {
+            'additionalMedia': [
+              {
+                'fileId': 1,
+                'width': 800,
+                'height': 600,
+                'media': {
+                  'baseUri': 'https://img.example/a.png',
+                  'prettyName': 'a.png',
+                  'token': ['tok'],
+                  'types': [
+                    {
+                      't': 'fullview',
+                      'c': '/v1/fill/w_800/<prettyName>-full.png',
+                      'w': 800,
+                      'h': 600,
+                      'r': 0,
+                    },
+                  ],
+                },
+              },
+            ],
+            'descriptionText': {
+              'html': {
+                'type': 'tiptap',
+                'markup': jsonEncode({
+                  'document': {
+                    'content': [
+                      {
+                        'type': 'paragraph',
+                        'content': [
+                          {'type': 'text', 'text': 'Bonjour'},
+                        ],
+                      },
+                    ],
+                  },
+                }),
+              },
+            },
+          },
+        },
+      },
+    };
+    final inner = jsonEncode(state);
+    final html = 'window.__INITIAL_STATE__ = JSON.parse(${jsonEncode(inner)})';
+    var requests = 0;
+    final api = DeviantArtApi(
+      client: MockClient((request) async {
+        requests++;
+        return http.Response.bytes(utf8.encode(html), 200);
+      }),
+    );
+    const deviation = Deviation(
+      id: 'd1',
+      title: 'T',
+      url: 'https://www.deviantart.com/x/art/y-1',
+    );
+
+    final data = await api.pageData(deviation);
+    final second = await api.pageData(deviation);
+
+    expect(requests, 1);
+    expect(data.stack, hasLength(1));
+    expect(data.description.isEmpty, isFalse);
+    expect(identical(data, second), isTrue);
   });
 }

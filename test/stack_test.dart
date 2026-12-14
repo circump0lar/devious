@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:devious/src/description.dart';
 import 'package:devious/src/models.dart';
 import 'package:devious/src/stack.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,13 +17,95 @@ const _html = r'''
 <script>window.__DATA__ = "{\"deviation\":{\"additionalMedia\":[{\"fileId\":11,\"type\":\"png\",\"width\":900,\"height\":1200,\"media\":{\"baseUri\":\"https://img.example/a.png\",\"prettyName\":\"a.png\",\"token\":[\"tok-a\"],\"types\":[{\"t\":\"fullview\",\"c\":\"/v1/fill/w_900,h_1200/<prettyName>-full.jpg\",\"w\":900,\"h\":1200,\"r\":0},{\"t\":\"preview\",\"c\":\"/v1/fill/w_730,h_973/<prettyName>-pre.jpg\",\"w\":730,\"h\":973,\"r\":0}]}},{\"fileId\":12,\"type\":\"mp4\",\"width\":1280,\"height\":720,\"media\":{\"baseUri\":\"https://img.example/b.png\",\"prettyName\":\"b.png\",\"token\":[\"tok-b\"],\"types\":[{\"t\":\"preview\",\"c\":\"/v1/fill/w_730/<prettyName>-pre.jpg\",\"w\":730,\"h\":410,\"r\":0},{\"t\":\"video\",\"b\":\"https://video.example/b-720.mp4\",\"q\":\"720p\",\"d\":42,\"w\":1280,\"h\":720}]}}],\"next\":true}}</script>
 ''';
 
+Map<String, Object?> _additional({bool blurred = false}) {
+  final blur = blurred ? ',blur_10' : '';
+  return {
+    'fileId': 11,
+    'type': 'png',
+    'width': 900,
+    'height': 1200,
+    'position': 1,
+    'media': {
+      'baseUri': 'https://img.example/a.png',
+      'prettyName': 'a.png',
+      'token': ['tok-a'],
+      'types': [
+        {
+          't': 'fullview',
+          'c': '/v1/fill/w_900,h_1200$blur/<prettyName>-full.png',
+          'w': 900,
+          'h': 1200,
+          'r': 0,
+        },
+        {
+          't': 'preview',
+          'c': '/v1/fill/w_300,h_400$blur/<prettyName>-pre.png',
+          'w': 300,
+          'h': 400,
+          'r': 0,
+        },
+      ],
+    },
+  };
+}
+
+Map<String, Object?> _descriptionDoc() => {
+  'version': '1',
+  'document': {
+    'type': 'doc',
+    'content': [
+      {
+        'type': 'paragraph',
+        'content': [
+          {'type': 'text', 'text': 'Une description'},
+        ],
+      },
+      {
+        'type': 'da-deviation',
+        'attrs': {
+          'deviation': {
+            'deviationId': 77,
+            'title': 'Image dans la description',
+            'media': _additional()['media'],
+          },
+        },
+      },
+    ],
+  },
+};
+
+String _stateHtml({
+  required List<Map<String, Object?>> additionalMedia,
+  Map<String, Object?>? description,
+}) {
+  final state = {
+    '@@entities': {
+      'deviationExtended': {
+        '42': {
+          'additionalMedia': additionalMedia,
+          if (description != null)
+            'descriptionText': {
+              'excerpt': 'Une description',
+              'html': {'type': 'tiptap', 'markup': jsonEncode(description)},
+            },
+        },
+      },
+    },
+  };
+  final inner = jsonEncode(state);
+  return 'window.__INITIAL_STATE__ = JSON.parse(${jsonEncode(inner)})';
+}
+
 void main() {
   test('extrait les fichiers supplémentaires et reconstruit les URLs', () {
     final stack = parseAdditionalMedia(_html, _parent);
 
     expect(stack, hasLength(2));
     expect(stack.first.id, isNot(_parent.id));
-    expect(stack.first.content?.src, contains('/v1/fill/w_900,h_1200/a.png-full.jpg'));
+    expect(
+      stack.first.content?.src,
+      contains('/v1/fill/w_900,h_1200/a.png-full.jpg'),
+    );
     expect(stack.first.content?.src, contains('token=tok-a'));
     expect(stack.first.thumbs.single.src, isNotEmpty);
   });
@@ -52,7 +137,10 @@ void main() {
     final stack = parseAdditionalMedia(raw, _parent);
 
     expect(stack, hasLength(1));
-    expect(stack.single.content?.src, 'https://img.example/a.png?token=tok-download');
+    expect(
+      stack.single.content?.src,
+      'https://img.example/a.png?token=tok-download',
+    );
   });
 
   test('renvoie une liste vide sans additionalMedia', () {
@@ -61,8 +149,45 @@ void main() {
 
   test('ignore un JSON tronqué sans lever d’exception', () {
     expect(
-      parseAdditionalMedia(r'{"additionalMedia":[{"fileId":1', _parent),
+      parseAdditionalMedia(r'{\"additionalMedia\":[{\"fileId\":1', _parent),
       isEmpty,
     );
+  });
+
+  test('lit l’état initial : fichiers supplémentaires et description', () {
+    final data = parseDeviationPage(
+      _stateHtml(
+        additionalMedia: [_additional()],
+        description: _descriptionDoc(),
+      ),
+      _parent,
+    );
+
+    expect(data.additionalCount, 1);
+    expect(data.lockedCount, 0);
+    expect(data.stack, hasLength(1));
+    expect(data.stack.single.content?.src, contains('token=tok-a'));
+    expect(data.description.blocks, hasLength(2));
+    expect(data.description.blocks.whereType<DescriptionImage>(), hasLength(1));
+  });
+
+  test('compte un fichier flouté sans l’ajouter à la pile', () {
+    final data = parseDeviationPage(
+      _stateHtml(additionalMedia: [_additional(blurred: true)]),
+      _parent,
+    );
+
+    expect(data.stack, isEmpty);
+    expect(data.lockedCount, 1);
+    expect(data.additionalCount, 1);
+  });
+
+  test('sans descriptionText, la description reste vide', () {
+    final data = parseDeviationPage(
+      _stateHtml(additionalMedia: const []),
+      _parent,
+    );
+
+    expect(data.description.isEmpty, isTrue);
   });
 }

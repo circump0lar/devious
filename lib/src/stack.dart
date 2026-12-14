@@ -1,15 +1,159 @@
 import 'dart:convert';
 
+import 'description.dart';
 import 'media.dart';
 import 'models.dart';
 
-/// Extrait les fichiers supplémentaires d'une publication multi-images.
+/// Données extraites de la page publique d'une deviation : fichiers
+/// supplémentaires et description de l'artiste.
+class DeviationPageData {
+  const DeviationPageData({
+    this.stack = const <Deviation>[],
+    this.description = Description.empty,
+    this.additionalCount = 0,
+    this.lockedCount = 0,
+  });
+
+  final List<Deviation> stack;
+  final Description description;
+
+  /// Nombre d'entrées présentes dans `additionalMedia`, y compris celles que
+  /// le serveur ne sert qu'en version floutée aux visiteurs anonymes.
+  final int additionalCount;
+
+  /// Entrées floutées faute de session web (deviations matures).
+  final int lockedCount;
+
+  bool get isEmpty =>
+      stack.isEmpty && description.isEmpty && additionalCount == 0;
+}
+
+/// Extrait les fichiers supplémentaires et la description de la page
+/// publique. L'API OAuth ne renvoie que le premier fichier et pas le texte de
+/// l'artiste.
+DeviationPageData parseDeviationPage(String html, Deviation parent) {
+  final state = _initialState(html);
+  if (state != null) {
+    final extended = _extendedDeviation(state);
+    if (extended != null) {
+      final rawMedia = extended['additionalMedia'];
+      final stack = <Deviation>[];
+      var locked = 0;
+
+      if (rawMedia is List) {
+        for (var index = 0; index < rawMedia.length; index++) {
+          final item = _fromAdditional(rawMedia[index], parent, index);
+          if (item != null) {
+            stack.add(item);
+          } else if (_hasBlurredMedia(rawMedia[index])) {
+            locked++;
+          }
+        }
+      }
+
+      return DeviationPageData(
+        stack: stack,
+        description: _description(extended),
+        additionalCount: rawMedia is List ? rawMedia.length : 0,
+        lockedCount: locked,
+      );
+    }
+  }
+
+  // Certaines pages n'exposent pas d'état initial complet : on retombe sur
+  // l'ancien tableau `additionalMedia` échappé dans le HTML.
+  return DeviationPageData(stack: _legacyAdditionalMedia(html, parent));
+}
+
+/// Compatibilité avec l'ancien nom : renvoie uniquement la pile.
+List<Deviation> parseAdditionalMedia(String html, Deviation parent) =>
+    parseDeviationPage(html, parent).stack;
+
+/// Décode `window.__INITIAL_STATE__ = JSON.parse("…")`.
 ///
-/// L'API OAuth ne renvoie que le premier fichier : les autres n'existent que
-/// dans le JSON `additionalMedia` embarqué dans la page publique de la
-/// deviation. On le lit donc directement, sans session ni cookie. Le JSON est
-/// échappé deux fois (chaîne dans la page), d'où le déséchappement.
-List<Deviation> parseAdditionalMedia(String html, Deviation parent) {
+/// Le JSON est encodé dans une chaîne JavaScript, elle-même échappée. On
+/// décode la chaîne littérale, puis son contenu. Certaines pages contiennent
+/// `\'`, qui n'est pas un échappement JSON valide : on le normalise avant.
+Map<String, dynamic>? _initialState(String html) {
+  const marker = 'window.__INITIAL_STATE__ = JSON.parse("';
+  final start = html.indexOf(marker);
+  if (start < 0) return null;
+
+  final literalStart = start + marker.length;
+  final end = _stringEnd(html, literalStart);
+  if (end < 0) return null;
+
+  final literal = html.substring(literalStart, end).replaceAll(r"\'", "'");
+  try {
+    final inner = jsonDecode('"$literal"');
+    if (inner is! String) return null;
+    final state = jsonDecode(inner);
+    return state is Map<String, dynamic> ? state : null;
+  } on FormatException {
+    return null;
+  }
+}
+
+/// Position du guillemet fermant d'une chaîne JSON, en ignorant les `\"`.
+int _stringEnd(String source, int start) {
+  var escaped = false;
+  for (var index = start; index < source.length; index++) {
+    final char = source[index];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (char == '\\') {
+      escaped = true;
+      continue;
+    }
+    if (char == '"') return index;
+  }
+  return -1;
+}
+
+Map? _extendedDeviation(Map<String, dynamic> state) {
+  final entities = state['@@entities'];
+  if (entities is! Map) return null;
+  final extended = entities['deviationExtended'];
+  if (extended is! Map) return null;
+  for (final value in extended.values) {
+    if (value is Map) return value;
+  }
+  return null;
+}
+
+Description _description(Map extended) {
+  final raw = extended['descriptionText'];
+  if (raw is! Map) return Description.empty;
+
+  final html = raw['html'];
+  if (html is Map && html['type'] == 'tiptap') {
+    final markup = html['markup'];
+    final description = parseDescriptionMarkup(
+      markup is String ? markup : null,
+    );
+    if (!description.isEmpty) return description;
+  }
+
+  final excerpt = raw['excerpt'];
+  return descriptionFromText(excerpt is String ? excerpt : null);
+}
+
+bool _hasBlurredMedia(Object? raw) {
+  if (raw is! Map) return false;
+  final media = raw['media'];
+  if (media is! Map) return false;
+  final types = media['types'];
+  if (types is! List) return false;
+  return types.any(
+    (type) =>
+        type is Map &&
+        _isBlurred(type['c'] is String ? type['c'] as String : null),
+  );
+}
+
+List<Deviation> _legacyAdditionalMedia(String html, Deviation parent) {
   var marker = html.indexOf(r'\"additionalMedia\":');
   if (marker < 0) marker = html.indexOf('additionalMedia');
   if (marker < 0) return const [];
@@ -83,7 +227,8 @@ Deviation? _fromAdditional(Object? raw, Deviation parent, int index) {
   final width = raw['width'] is int ? raw['width'] as int : 0;
   final height = raw['height'] is int ? raw['height'] as int : 0;
 
-  final videoFormats = media.types
+  final videoFormats =
+      media.types
       .where((type) => type.baseUrl != null && type.type == 'video')
       .toList(growable: false)
     ..sort((a, b) => (a.width ?? 0).compareTo(b.width ?? 0));
@@ -105,10 +250,13 @@ Deviation? _fromAdditional(Object? raw, Deviation parent, int index) {
   // tout que d'afficher des images volontairement illisibles.
   final full = _sharpUrl(media, const ['original', 'fullview', 'preview']);
   final preview = _sharpUrl(media, const ['preview', 'fullview', 'original']);
-  final thumb = _sharpUrl(
-    media,
-    const ['300W', '375W', '400T', 'preview', 'fullview'],
-  );
+  final thumb = _sharpUrl(media, const [
+    '300W',
+    '375W',
+    '400T',
+    'preview',
+    'fullview',
+  ]);
 
   if (full == null && preview == null && videos.isEmpty) return null;
 
