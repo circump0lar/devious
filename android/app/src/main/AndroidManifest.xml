@@ -30,6 +30,14 @@
         <!-- La connexion OAuth se fait dans une WebView interne : plus aucun
              schéma personnalisé n'est exposé aux navigateurs. -->
 
+        <!-- Impeller/Vulkan échantillonne mal les textures vidéo décodées en
+             matériel sur les GPU Mali récents : l'image part en blocs verts en
+             escalier et se déchire (flutter/flutter#193551). Le backend
+             OpenGLES, lui, rend ces vidéos correctement. -->
+        <meta-data
+            android:name="io.flutter.embedding.android.ImpellerBackend"
+            android:value="opengles" />
+
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
