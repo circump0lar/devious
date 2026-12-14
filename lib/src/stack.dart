@@ -69,6 +69,17 @@ DeviationPageData parseDeviationPage(String html, Deviation parent) {
 List<Deviation> parseAdditionalMedia(String html, Deviation parent) =>
     parseDeviationPage(html, parent).stack;
 
+/// UUID de la deviation décrite par la page publique. Les liens partagés ne
+/// contiennent que l'id numérique, alors que l'API OAuth attend l'UUID.
+String? parseDeviationUuid(String html) {
+  final state = _initialState(html);
+  if (state == null) return null;
+  final extended = _extendedDeviation(state);
+  if (extended == null) return null;
+  final uuid = extended['deviationUuid'];
+  return uuid is String && uuid.isNotEmpty ? uuid : null;
+}
+
 /// Décode `window.__INITIAL_STATE__ = JSON.parse("…")`.
 ///
 /// Le JSON est encodé dans une chaîne JavaScript, elle-même échappée. On

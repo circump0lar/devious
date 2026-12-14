@@ -77,11 +77,13 @@ Map<String, Object?> _descriptionDoc() => {
 String _stateHtml({
   required List<Map<String, Object?>> additionalMedia,
   Map<String, Object?>? description,
+  String? deviationUuid,
 }) {
   final state = {
     '@@entities': {
       'deviationExtended': {
         '42': {
+          'deviationUuid': ?deviationUuid,
           'additionalMedia': additionalMedia,
           if (description != null)
             'descriptionText': {
@@ -189,5 +191,15 @@ void main() {
     );
 
     expect(data.description.isEmpty, isTrue);
+  });
+
+  test('lit l’UUID porté par la page publique', () {
+    const uuid = 'EC3D0A4A-A77A-B733-1B8E-A989C54A4289';
+    final html = _stateHtml(
+      additionalMedia: const [],
+      deviationUuid: uuid,
+    );
+
+    expect(parseDeviationUuid(html), uuid);
   });
 }

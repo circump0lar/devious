@@ -32,6 +32,10 @@ class DeviantArtApi {
   /// supplémentaires et description de l'artiste.
   final Map<String, DeviationPageData> _pages = {};
 
+  /// URL publique → UUID, pour ouvrir un lien partagé sans repasser par le
+  /// navigateur.
+  final Map<String, String> _resolvedUuids = {};
+
   Map<String, String> _headers(String token) => {
         'Accept': 'application/json',
         'Authorization': 'Bearer $token',
@@ -387,6 +391,25 @@ class DeviantArtApi {
     // reconnexion, la même deviation doit pouvoir être relue avec les cookies.
     if (!data.isEmpty && data.lockedCount == 0) _pages[deviation.id] = data;
     return data;
+  }
+
+  /// Résout l'UUID à partir d'un lien de deviation (qui ne contient souvent
+  /// que l'id numérique). La page publique porte `deviationUuid`.
+  Future<String?> resolveDeviationUuid(String pageUrl) async {
+    final cached = _resolvedUuids[pageUrl];
+    if (cached != null) return cached;
+
+    var html = await _fetchPage(pageUrl);
+    var uuid = html == null ? null : parseDeviationUuid(html);
+    if (uuid == null) {
+      final cookies = await _readWebSession();
+      if (cookies != null) {
+        html = await _fetchPage(pageUrl, cookies: cookies);
+        uuid = html == null ? null : parseDeviationUuid(html);
+      }
+    }
+    if (uuid != null) _resolvedUuids[pageUrl] = uuid;
+    return uuid;
   }
 
   Future<String?> _fetchPage(String url, {String? cookies}) async {

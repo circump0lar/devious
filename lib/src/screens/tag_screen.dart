@@ -6,7 +6,9 @@ import '../models.dart';
 import '../widgets/deviation_feed_view.dart';
 
 class TagScreen extends StatefulWidget {
-  const TagScreen({super.key});
+  const TagScreen({super.key, this.initialTag});
+
+  final String? initialTag;
 
   @override
   State<TagScreen> createState() => _TagScreenState();
@@ -20,8 +22,17 @@ class _TagScreenState extends State<TagScreen> {
   @override
   void initState() {
     super.initState();
+    final initial = _normalize(widget.initialTag);
+    if (initial != null) {
+      _tag = initial;
+      _input.text = initial;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      if (initial != null) {
+        AppScope.of(context).settings.rememberTag(initial);
+        return;
+      }
       final history = AppScope.of(context).settings.tagHistory;
       if (history.isEmpty) return;
       setState(() {
@@ -37,9 +48,14 @@ class _TagScreenState extends State<TagScreen> {
     super.dispose();
   }
 
+  static String? _normalize(String? raw) {
+    final tag = raw?.trim().replaceFirst(RegExp(r'^#'), '').toLowerCase();
+    return tag == null || tag.isEmpty ? null : tag;
+  }
+
   void _search(String raw) {
-    final tag = raw.trim().replaceFirst(RegExp(r'^#'), '').toLowerCase();
-    if (tag.isEmpty) return;
+    final tag = _normalize(raw);
+    if (tag == null) return;
     AppScope.of(context).settings.rememberTag(tag);
     setState(() {
       _tag = tag;

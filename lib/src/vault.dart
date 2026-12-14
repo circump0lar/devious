@@ -135,8 +135,9 @@ class VaultStore {
       final iv = enc.IV(raw.sublist(0, _ivLength));
       final encrypted = enc.Encrypted(raw.sublist(_ivLength));
       return Uint8List.fromList(crypto.decryptBytes(encrypted, iv: iv));
-    } on Exception {
-      // Fichier corrompu ou clé perdue : on l'ignore plutôt que de planter.
+    } catch (_) {
+      // Fichier corrompu, clé perdue ou mauvais format : on l'ignore plutôt
+      // que de faire planter tout l'écran du coffre.
       return null;
     }
   }
@@ -176,7 +177,7 @@ class VaultStore {
         utf8.encode(jsonEncode(item.toJson())),
       );
       return true;
-    } on Exception {
+    } catch (_) {
       return false;
     }
   }
@@ -201,7 +202,7 @@ class VaultStore {
         );
         if (item != null) items.add(item);
       }
-    } on Exception {
+    } catch (_) {
       return items;
     }
     items.sort((a, b) => b.savedAt.compareTo(a.savedAt));

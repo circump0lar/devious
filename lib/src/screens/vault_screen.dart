@@ -16,7 +16,6 @@ class VaultScreen extends StatefulWidget {
 
 class _VaultScreenState extends State<VaultScreen> {
   late Future<List<VaultItem>> _items;
-  final Map<String, Future<Uint8List?>> _bytes = {};
 
   @override
   void initState() {
@@ -26,13 +25,9 @@ class _VaultScreenState extends State<VaultScreen> {
 
   void _reload() {
     setState(() {
-      _bytes.clear();
       _items = VaultStore.instance.list();
     });
   }
-
-  Future<Uint8List?> _bytesFor(String id) =>
-      _bytes.putIfAbsent(id, () => VaultStore.instance.imageBytes(id));
 
   Future<bool> _confirm(String title, String message, String action) async {
     final result = await showDialog<bool>(
@@ -60,7 +55,6 @@ class _VaultScreenState extends State<VaultScreen> {
     final removed = context.t('vault.removed');
     await VaultStore.instance.remove(item.deviationId);
     if (!mounted) return;
-    _bytes.remove(item.deviationId);
     _reload();
     messenger.showSnackBar(SnackBar(content: Text(removed)));
   }
@@ -178,8 +172,8 @@ class _VaultScreenState extends State<VaultScreen> {
                   itemBuilder: (context, index) {
                     final item = items[index];
                     return _VaultTile(
+                      key: ValueKey(item.deviationId),
                       item: item,
-                      bytes: _bytesFor(item.deviationId),
                       onOpen: () => _open(item),
                       onDelete: () => _remove(item),
                     );
@@ -194,28 +188,57 @@ class _VaultScreenState extends State<VaultScreen> {
   }
 }
 
-class _VaultTile extends StatelessWidget {
+class _VaultTile extends StatefulWidget {
   const _VaultTile({
+    super.key,
     required this.item,
-    required this.bytes,
     required this.onOpen,
     required this.onDelete,
   });
 
   final VaultItem item;
-  final Future<Uint8List?> bytes;
   final VoidCallback onOpen;
   final VoidCallback onDelete;
 
   @override
+  State<_VaultTile> createState() => _VaultTileState();
+}
+
+class _VaultTileState extends State<_VaultTile> {
+  late Future<Uint8List?> _bytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _bytes = VaultStore.instance.imageBytes(widget.item.deviationId);
+  }
+
+  @override
+  void didUpdateWidget(covariant _VaultTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.deviationId != widget.item.deviationId) {
+      _bytes = VaultStore.instance.imageBytes(widget.item.deviationId);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final item = widget.item;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    // Une vignette n'a jamais besoin de décoder l'original en pleine
+    // résolution : c'est ce qui faisait exploser la mémoire du coffre.
+    final cacheWidth = (MediaQuery.sizeOf(context).width /
+            2 *
+            MediaQuery.devicePixelRatioOf(context))
+        .round()
+        .clamp(240, 720)
+        .toInt();
 
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: onOpen,
+        onTap: widget.onOpen,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -224,7 +247,7 @@ class _VaultTile extends StatelessWidget {
                 fit: StackFit.expand,
                 children: [
                   FutureBuilder<Uint8List?>(
-                    future: bytes,
+                    future: _bytes,
                     builder: (context, snapshot) {
                       final data = snapshot.data;
                       if (data == null) {
@@ -250,7 +273,16 @@ class _VaultTile extends StatelessWidget {
                       return Image.memory(
                         data,
                         fit: BoxFit.cover,
+                        cacheWidth: cacheWidth,
+                        filterQuality: FilterQuality.low,
                         gaplessPlayback: true,
+                        errorBuilder: (context, error, stack) => ColoredBox(
+                          color: scheme.surfaceContainerHighest,
+                          child: Icon(
+                            Icons.broken_image_outlined,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
                       );
                     },
                   ),
@@ -261,7 +293,7 @@ class _VaultTile extends StatelessWidget {
                       tooltip: context.t('action.delete'),
                       visualDensity: VisualDensity.compact,
                       iconSize: 16,
-                      onPressed: onDelete,
+                      onPressed: widget.onDelete,
                       icon: const Icon(Icons.delete_outline),
                     ),
                   ),
@@ -350,10 +382,25 @@ class _VaultViewerState extends State<_VaultViewer> {
               ),
             );
           }
+          final cacheWidth = (MediaQuery.sizeOf(context).width *
+                  MediaQuery.devicePixelRatioOf(context))
+              .round()
+              .clamp(720, 2048)
+              .toInt();
           return InteractiveViewer(
             minScale: 0.8,
             maxScale: 5,
-            child: Center(child: Image.memory(data, fit: BoxFit.contain)),
+            child: Center(
+              child: Image.memory(
+                data,
+                fit: BoxFit.contain,
+                cacheWidth: cacheWidth,
+                errorBuilder: (context, error, stack) => Text(
+                  context.t('state.empty'),
+                  style: const TextStyle(color: Colors.white70),
+                ),
+              ),
+            ),
           );
         },
       ),

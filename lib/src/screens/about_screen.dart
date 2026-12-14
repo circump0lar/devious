@@ -6,7 +6,7 @@ import '../i18n.dart';
 
 const appVersion = String.fromEnvironment(
   'APP_VERSION',
-  defaultValue: '1.2.2',
+  defaultValue: '1.2.3',
 );
 const repositoryUrl = 'https://github.com/noctyris/devious';
 

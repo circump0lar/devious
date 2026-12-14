@@ -4,7 +4,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../app_scope.dart';
 import '../format.dart';
 import '../i18n.dart';
+import '../links.dart';
 import '../models.dart';
+import 'deviantart_web_screen.dart';
 import 'favorites_screen.dart';
 import 'gallery_screen.dart';
 import 'subscriptions_screen.dart';
@@ -99,6 +101,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _openWebsite(String? url) async {
     final uri = url == null ? null : Uri.tryParse(url);
     if (uri == null) return;
+    final deviantUri = deviantArtUri(url);
+    if (deviantUri != null) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => DeviantArtWebScreen(url: deviantUri),
+        ),
+      );
+      return;
+    }
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 

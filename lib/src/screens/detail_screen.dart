@@ -12,14 +12,19 @@ import '../app_scope.dart';
 import '../description.dart';
 import '../format.dart';
 import '../i18n.dart';
+import '../links.dart';
 import '../media.dart';
 import '../models.dart';
 import '../vault.dart';
 import '../widgets/cached_image.dart';
 import '../widgets/description_view.dart';
 import '../widgets/video_view.dart';
+import 'deviantart_web_screen.dart';
+import 'favorites_screen.dart';
 import 'gallery_screen.dart';
 import 'oauth_screen.dart';
+import 'profile_screen.dart';
+import 'tag_screen.dart';
 import 'vault_screen.dart';
 
 class DetailScreen extends StatefulWidget {
@@ -436,7 +441,7 @@ class _DetailScreenState extends State<DetailScreen> {
             description: description,
             obscure: obscure,
             cache: settings.offlineCache,
-            onOpenUrl: (url) => _openExternal(url),
+            onOpenUrl: _openLink,
             onOpenImage: _openFullscreen,
             onReveal: () => setState(() => _revealed = true),
           ),
@@ -508,9 +513,79 @@ class _DetailScreenState extends State<DetailScreen> {
     }
   }
 
+  /// Ouvre les liens DeviantArt dans les écrans natifs. Les autres sites
+  /// continuent d'utiliser le navigateur.
+  Future<void> _openLink(String? url) async {
+    final link = parseDeviantArtLink(url);
+    if (link == null) {
+      await _openExternal(url);
+      return;
+    }
+
+    switch (link) {
+      case DeviationLink():
+        final uuid = link.uuid;
+        if (uuid != null) {
+          _openDetail(uuid);
+          return;
+        }
+        final scope = AppScope.of(context);
+        final messenger = ScaffoldMessenger.of(context);
+        try {
+          final resolved = await scope.api.resolveDeviationUuid(link.url);
+          if (!mounted) return;
+          if (resolved == null) {
+            await _openExternal(link.url);
+            return;
+          }
+          _openDetail(resolved);
+        } on Exception catch (error) {
+          if (!mounted) return;
+          messenger.showSnackBar(SnackBar(content: Text(error.toString())));
+        }
+      case ProfileLink():
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => Scaffold(
+              appBar: AppBar(title: Text(link.username)),
+              body: ProfileScreen(username: link.username),
+            ),
+          ),
+        );
+      case GalleryLink():
+        _openGallery(link.username);
+      case FavoritesLink():
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => Scaffold(
+              appBar: AppBar(
+                title: Text('${link.username} · ${context.t('fav.title')}'),
+              ),
+              body: FavoritesScreen(username: link.username),
+            ),
+          ),
+        );
+      case TagLink():
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => TagScreen(initialTag: link.tag),
+          ),
+        );
+    }
+  }
+
   Future<void> _openExternal(String? url) async {
     final uri = url == null ? null : Uri.tryParse(url);
     if (uri == null) return;
+    final deviantUri = deviantArtUri(url);
+    if (deviantUri != null) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => DeviantArtWebScreen(url: deviantUri),
+        ),
+      );
+      return;
+    }
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
@@ -523,8 +598,11 @@ class _DetailScreenState extends State<DetailScreen> {
   }
 
   void _openDetail(String id) {
-    final queue = _similar.map((item) => item.id).toList(growable: false);
-    final index = queue.indexOf(id);
+    final all = _similar.map((item) => item.id).toList(growable: false);
+    final index = all.indexOf(id);
+    // Un lien externe n'appartient pas forcément à la file « similaires » :
+    // lui passer cette file ferait ouvrir une autre deviation.
+    final queue = index < 0 ? const <String>[] : all;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => DetailScreen(
@@ -951,12 +1029,6 @@ class _DetailScreenState extends State<DetailScreen> {
           icon: const Icon(Icons.link),
           label: Text(context.t('detail.share')),
         ),
-        if (deviation.url != null)
-          OutlinedButton.icon(
-            onPressed: () => _openExternal(deviation.url),
-            icon: const Icon(Icons.open_in_new),
-            label: Text(context.t('action.open')),
-          ),
       ],
     );
   }
