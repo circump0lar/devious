@@ -70,16 +70,20 @@ jobs:
       - name: Build release APK (tag)
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
+          APP_VERSION="${GIT_TAG#v}"
           flutter build apk --release \
-            --build-name="${GIT_TAG#v}" \
+            --build-name="$APP_VERSION" \
             --build-number="$BUILD_NUMBER" \
+            --dart-define=APP_VERSION="$APP_VERSION" \
             --dart-define=DEVIANTART_CLIENT_ID="$CLIENT_ID"
 
       - name: Build release APK (branch)
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         run: |
+          APP_VERSION="$(grep '^version:' pubspec.yaml | cut -d' ' -f2 | cut -d'+' -f1)"
           flutter build apk --release \
             --build-number="$BUILD_NUMBER" \
+            --dart-define=APP_VERSION="$APP_VERSION" \
             --dart-define=DEVIANTART_CLIENT_ID="$CLIENT_ID"
 
       - name: Prepare artifact
