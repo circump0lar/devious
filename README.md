@@ -7,8 +7,9 @@ secret.
 ## Ce que fait l'app
 
 - connexion OAuth 2.1 PKCE dans une **WebView interne** (aucun navigateur
-  externe, cookies et cache effacés en sortie ; jetons dans le Keystore
-  Android via `flutter_secure_storage`) ;
+  externe ; la WebView et son cache sont nettoyés en sortie, et les cookies de
+  session d’authentification sont conservés chiffrés dans le Keystore pour
+  débloquer les fichiers réservés aux comptes connectés) ;
 - flux **Accueil**, Abonnements, Nouveautés, Populaires (`/browse/*`), grille
   paginée avec pull-to-refresh et bandeau de nouveautés ;
 - parcours par tag (`/browse/tags`) avec historique local ;
@@ -31,9 +32,10 @@ secret.
   économiseur de données et cache hors-ligne.
 
 **Limites connues** : l'API OAuth ne renvoie que le premier fichier d'une
-publication multi-images ; les autres sont lus dans la page publique, et
-certaines publications ne servent que des aperçus flous aux clients anonymes —
-dans ce cas la pile n'est pas affichée. Pas d'upload ni de Sta.sh.
+publication multi-images ; les autres sont lus dans la page publique. Les
+publications matures servent des aperçus flous aux clients anonymes : la
+session web issue de la connexion est réutilisée pour obtenir les URLs nettes,
+si le compte a l'affichage du contenu mature activé. Pas d'upload ni de Sta.sh.
 
 ## 1. Enregistrer l'application côté DeviantArt
 

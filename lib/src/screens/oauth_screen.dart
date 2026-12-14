@@ -6,7 +6,8 @@ import '../auth.dart';
 import '../i18n.dart';
 
 /// Connexion DeviantArt dans une WebView interne : pas de Custom Tab, pas de
-/// navigateur externe, et les cookies/caches sont effacés à la fermeture.
+/// navigateur externe. Les cookies d'authentification sont copiés dans le
+/// stockage chiffré avant que la WebView et son cache ne soient effacés.
 class OAuthScreen extends StatefulWidget {
   const OAuthScreen({super.key, required this.request});
 
@@ -18,6 +19,13 @@ class OAuthScreen extends StatefulWidget {
 
 class _OAuthScreenState extends State<OAuthScreen> {
   late final WebViewController _controller;
+  static const _sessionCookieNames = {
+    'auth',
+    'auth_secure',
+    'userinfo',
+    'user_session',
+  };
+
   int _progress = 0;
   bool _finishing = false;
   String? _error;
@@ -76,6 +84,7 @@ class _OAuthScreenState extends State<OAuthScreen> {
 
     try {
       await scope.auth.finishSignIn(callback, request: widget.request);
+      await scope.auth.saveWebSession(await _webSessionCookies());
       await _wipe();
       if (!mounted) return;
       navigator.pop(true);
@@ -87,6 +96,30 @@ class _OAuthScreenState extends State<OAuthScreen> {
         _finishing = false;
       });
     }
+  }
+
+  /// Cookies HttpOnly de la session DeviantArt, lisibles uniquement via le
+  /// CookieManager natif de la WebView. On ne garde que ceux de connexion.
+  Future<String> _webSessionCookies() async {
+    final manager = WebViewCookieManager();
+    final found = <String, String>{};
+    for (final url in const [
+      'https://www.deviantart.com/',
+      'https://deviantart.com/',
+    ]) {
+      try {
+        for (final cookie in await manager.getCookies(domain: Uri.parse(url))) {
+          if (!_sessionCookieNames.contains(cookie.name)) continue;
+          if (cookie.value.isEmpty) continue;
+          found.putIfAbsent(cookie.name, () => cookie.value);
+        }
+      } on Exception {
+        // Un CookieManager indisponible ne doit pas annuler la connexion.
+      }
+    }
+    return found.entries
+        .map((entry) => '${entry.key}=${entry.value}')
+        .join('; ');
   }
 
   Future<void> _wipe() async {

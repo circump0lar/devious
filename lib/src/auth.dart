@@ -65,6 +65,32 @@ class SecureTokenStore implements TokenStore {
   Future<void> delete() => _storage.delete(key: _key);
 }
 
+/// Cookies de session web (`auth`, `auth_secure`, `userinfo`) que DeviantArt
+/// exige pour servir les fichiers supplémentaires aux comptes connectés.
+/// Ils sont aussi sensibles que les jetons OAuth : même stockage chiffré.
+abstract interface class WebSessionStore {
+  Future<String?> read();
+  Future<void> write(String value);
+  Future<void> delete();
+}
+
+class SecureWebSessionStore implements WebSessionStore {
+  const SecureWebSessionStore([this._storage = const FlutterSecureStorage()]);
+
+  static const _key = 'devious.web-session.v1';
+
+  final FlutterSecureStorage _storage;
+
+  @override
+  Future<String?> read() => _storage.read(key: _key);
+
+  @override
+  Future<void> write(String value) => _storage.write(key: _key, value: value);
+
+  @override
+  Future<void> delete() => _storage.delete(key: _key);
+}
+
 class _Tokens {
   _Tokens({
     required this.accessToken,
@@ -100,12 +126,15 @@ class AuthController extends ChangeNotifier {
   AuthController({
     required this.api,
     TokenStore? store,
+    WebSessionStore? webSessionStore,
     http.Client? httpClient,
   })  : _store = store ?? const SecureTokenStore(),
+        _sessionStore = webSessionStore ?? const SecureWebSessionStore(),
         _http = httpClient ?? http.Client();
 
   final DeviantArtApi api;
   final TokenStore _store;
+  final WebSessionStore _sessionStore;
   final http.Client _http;
 
   AuthStatus status = AuthStatus.loading;
@@ -149,8 +178,9 @@ class AuthController extends ChangeNotifier {
   }
 
   /// Prépare la page d'autorisation OAuth. La page est ensuite ouverte dans
-  /// la WebView de l'app : aucun navigateur externe n'est sollicité, donc rien
-  /// n'est laissé dans son historique ni dans ses cookies.
+  /// la WebView de l'app : aucun navigateur externe n'est sollicité, et la
+  /// WebView est nettoyée après la connexion. Seuls les cookies de session
+  /// nécessaires aux fichiers réservés aux membres sont conservés, chiffrés.
   AuthorizeRequest beginSignIn() {
     if (!isConfigured) {
       throw AuthException(
@@ -217,6 +247,27 @@ class AuthController extends ChangeNotifier {
     await _clear();
     _setSignedOut();
     notifyListeners();
+  }
+
+  /// Conserve les cookies de la session web ouverte par la WebView de
+  /// connexion. Ils débloquent les fichiers que l'API OAuth ne sert pas.
+  Future<void> saveWebSession(String cookies) async {
+    final value = cookies.trim();
+    if (value.isEmpty) return;
+    try {
+      await _sessionStore.write(value);
+    } on Exception {
+      // Sans cookies, la pile restera limitée au premier fichier.
+    }
+  }
+
+  Future<String?> webSessionCookies() async {
+    try {
+      final value = await _sessionStore.read();
+      return value == null || value.trim().isEmpty ? null : value;
+    } on Exception {
+      return null;
+    }
   }
 
   /// Jeton utilisable immédiatement, rafraîchi si nécessaire.
@@ -330,6 +381,11 @@ class AuthController extends ChangeNotifier {
       await _store.delete();
     } on Exception {
       // Rien d'utile à faire si le keystore refuse la suppression.
+    }
+    try {
+      await _sessionStore.delete();
+    } on Exception {
+      // Une session web orpheline ne doit pas empêcher la déconnexion.
     }
   }
 

@@ -27,7 +27,9 @@ class DeviousApp extends StatefulWidget {
 }
 
 class _DeviousAppState extends State<DeviousApp> {
-  late final DeviantArtApi _api = DeviantArtApi();
+  late final DeviantArtApi _api = DeviantArtApi(
+    webSession: () => _auth.webSessionCookies(),
+  );
   late final AuthController _auth = AuthController(api: _api);
 
   @override

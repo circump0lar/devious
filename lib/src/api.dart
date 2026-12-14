@@ -8,6 +8,8 @@ import 'stack.dart';
 const apiBase = 'https://www.deviantart.com/api/v1/oauth2';
 const userAgent = 'Devious/1.2 (Android; third-party DeviantArt client)';
 
+typedef WebSessionProvider = Future<String?> Function();
+
 class ApiException implements Exception {
   ApiException(this.message, [this.status = 0]);
 
@@ -19,9 +21,12 @@ class ApiException implements Exception {
 }
 
 class DeviantArtApi {
-  DeviantArtApi({http.Client? client}) : _client = client ?? http.Client();
+  DeviantArtApi({http.Client? client, WebSessionProvider? webSession})
+      : _client = client ?? http.Client(),
+        _sessionProvider = webSession;
 
   final http.Client _client;
+  final WebSessionProvider? _sessionProvider;
 
   /// Pages déjà résolues pendant la session (une par deviation) : fichiers
   /// supplémentaires et description de l'artiste.
@@ -356,27 +361,60 @@ class DeviantArtApi {
       return const DeviationPageData();
     }
 
+    final anonymousHtml = await _fetchPage(pageUrl);
+    if (anonymousHtml == null) return const DeviationPageData();
+
+    var data = parseDeviationPage(anonymousHtml, deviation);
+    if ((data.lockedCount > 0 || data.isEmpty) && _sessionProvider != null) {
+      final cookies = await _readWebSession();
+      if (cookies != null) {
+        final authenticatedHtml = await _fetchPage(pageUrl, cookies: cookies);
+        if (authenticatedHtml != null) {
+          final authenticated = parseDeviationPage(
+            authenticatedHtml,
+            deviation,
+          );
+          if (authenticated.stack.length > data.stack.length ||
+              authenticated.lockedCount < data.lockedCount ||
+              (data.isEmpty && !authenticated.isEmpty)) {
+            data = authenticated;
+          }
+        }
+      }
+    }
+
+    // Une page encore verrouillée n'est pas mise en cache : après une
+    // reconnexion, la même deviation doit pouvoir être relue avec les cookies.
+    if (!data.isEmpty && data.lockedCount == 0) _pages[deviation.id] = data;
+    return data;
+  }
+
+  Future<String?> _fetchPage(String url, {String? cookies}) async {
     final http.Response response;
     try {
       response = await _client.get(
-        Uri.parse(pageUrl),
+        Uri.parse(url),
         headers: {
           'User-Agent': userAgent,
           'Accept': 'text/html,application/xhtml+xml',
           'Accept-Language': 'en-US,en;q=0.9',
+          if (cookies != null && cookies.isNotEmpty) 'Cookie': cookies,
         },
       ).timeout(const Duration(seconds: 20));
     } on Exception {
-      return const DeviationPageData();
+      return null;
     }
-    if (response.statusCode != 200) return const DeviationPageData();
+    if (response.statusCode != 200) return null;
+    return utf8.decode(response.bodyBytes, allowMalformed: true);
+  }
 
-    final data = parseDeviationPage(
-      utf8.decode(response.bodyBytes, allowMalformed: true),
-      deviation,
-    );
-    if (!data.isEmpty) _pages[deviation.id] = data;
-    return data;
+  Future<String?> _readWebSession() async {
+    try {
+      final cookies = await _sessionProvider?.call();
+      return cookies == null || cookies.isEmpty ? null : cookies;
+    } on Exception {
+      return null;
+    }
   }
 
   /// Compatibilité : renvoie la deviation suivie de ses fichiers

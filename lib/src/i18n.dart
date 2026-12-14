@@ -102,8 +102,9 @@ const _fr = <String, String>{
   'detail.description': 'Description',
   'detail.lockedMedia': '{n} fichier(s) supplémentaire(s) indisponible(s) ici',
   'detail.lockedMediaHint':
-      'DeviantArt réserve ces fichiers aux sessions web. Ouvre la deviation '
-          'sur le site pour les voir.',
+      'La session web n’a pas pu les débloquer. Reconnecte-toi et vérifie que '
+          'ton compte DeviantArt affiche bien le contenu mature.',
+  'detail.reconnect': 'Se reconnecter',
   'detail.comments': 'Commentaires',
   'detail.similar': 'Deviations similaires',
   'detail.mature': 'Contenu sensible',
@@ -219,7 +220,8 @@ const _fr = <String, String>{
       'Un client Android non officiel pour DeviantArt, construit sur l’API publique.',
   'auth.privacy':
       'La connexion se fait dans une fenêtre intégrée à l’app, sans navigateur '
-          'externe. L’app ne voit jamais ton mot de passe.',
+          'externe. La session est gardée chiffrée pour débloquer les fichiers '
+          'réservés aux membres ; l’app ne voit jamais ton mot de passe.',
   'auth.webviewTitle': 'Connexion à DeviantArt',
   'auth.webviewHint':
       'Connexion intégrée à l’app. Aucune trace dans ton navigateur.',
@@ -285,8 +287,9 @@ const _en = <String, String>{
   'detail.description': 'Description',
   'detail.lockedMedia': '{n} additional file(s) unavailable here',
   'detail.lockedMediaHint':
-      'DeviantArt only serves these files to web sessions. Open the deviation '
-          'on the site to view them.',
+      'The web session could not unlock them. Sign in again and make sure '
+          'your DeviantArt account shows mature content.',
+  'detail.reconnect': 'Sign in again',
   'detail.comments': 'Comments',
   'detail.similar': 'More like this',
   'detail.mature': 'Sensitive content',
@@ -398,7 +401,8 @@ const _en = <String, String>{
       'An unofficial Android client for DeviantArt, built on the public API.',
   'auth.privacy':
       'Sign-in happens in a window inside the app, with no external browser. '
-          'The app never sees your password.',
+          'The session is kept encrypted to unlock members-only files; the app '
+          'never sees your password.',
   'auth.webviewTitle': 'Sign in to DeviantArt',
   'auth.webviewHint':
       'Sign-in happens inside the app. Nothing is left in your browser.',

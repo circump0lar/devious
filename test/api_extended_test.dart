@@ -25,6 +25,43 @@ Map<String, Object?> emptyPage() => {
       'results': <Object>[],
     };
 
+Map<String, Object?> _sessionMedia({required bool blurred}) {
+  final blur = blurred ? ',blur_10' : '';
+  return {
+    'fileId': 1,
+    'width': 800,
+    'height': 600,
+    'media': {
+      'baseUri': 'https://img.example/a.png',
+      'prettyName': 'a.png',
+      'token': ['tok'],
+      'types': [
+        {
+          't': 'fullview',
+          'c': '/v1/fill/w_800,h_600$blur/<prettyName>-full.png',
+          'w': 800,
+          'h': 600,
+          'r': 0,
+        },
+      ],
+    },
+  };
+}
+
+String _sessionPage({required bool blurred}) {
+  final state = {
+    '@@entities': {
+      'deviationExtended': {
+        '1': {
+          'additionalMedia': [_sessionMedia(blurred: blurred)],
+        },
+      },
+    },
+  };
+  final inner = jsonEncode(state);
+  return 'window.__INITIAL_STATE__ = JSON.parse(${jsonEncode(inner)})';
+}
+
 void main() {
   test('unfave poste sur /collections/unfave avec le dossier', () async {
     http.Request? captured;
@@ -305,5 +342,32 @@ void main() {
     expect(data.stack, hasLength(1));
     expect(data.description.isEmpty, isFalse);
     expect(identical(data, second), isTrue);
+  });
+
+  test('pageData débloque les fichiers avec les cookies de session web', () async {
+    final cookieHeaders = <String?>[];
+    final api = DeviantArtApi(
+      webSession: () async => 'auth=secret; auth_secure=token',
+      client: MockClient((request) async {
+        final cookie = request.headers['cookie'];
+        cookieHeaders.add(cookie);
+        return http.Response.bytes(
+          utf8.encode(_sessionPage(blurred: cookie == null)),
+          200,
+        );
+      }),
+    );
+    const deviation = Deviation(
+      id: 'd1',
+      title: 'T',
+      url: 'https://www.deviantart.com/x/art/y-1',
+    );
+
+    final data = await api.pageData(deviation);
+
+    expect(cookieHeaders, [null, 'auth=secret; auth_secure=token']);
+    expect(data.lockedCount, 0);
+    expect(data.stack, hasLength(1));
+    expect(data.stack.single.content?.src, isNot(contains('blur_')));
   });
 }

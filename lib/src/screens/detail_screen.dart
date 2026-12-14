@@ -19,6 +19,7 @@ import '../widgets/cached_image.dart';
 import '../widgets/description_view.dart';
 import '../widgets/video_view.dart';
 import 'gallery_screen.dart';
+import 'oauth_screen.dart';
 import 'vault_screen.dart';
 
 class DetailScreen extends StatefulWidget {
@@ -368,8 +369,30 @@ class _DetailScreenState extends State<DetailScreen> {
     }
   }
 
-  /// DeviantArt ne sert les fichiers supplémentaires des œuvres matures qu'aux
-  /// sessions web : on explique pourquoi la pile s'arrête au premier fichier.
+  /// Rejoue la connexion pour renouveler les cookies de session web : ce sont
+  /// eux qui débloquent les fichiers supplémentaires réservés aux connectés.
+  Future<void> _reconnect(Deviation deviation) async {
+    final scope = AppScope.of(context);
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final request = scope.auth.beginSignIn();
+      final success = await navigator.push<bool>(
+        MaterialPageRoute<bool>(builder: (_) => OAuthScreen(request: request)),
+      );
+      if (success != true || !mounted) return;
+      setState(() {
+        _stack = null;
+        _description = null;
+      });
+      await _loadExtras(deviation);
+    } on Exception catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(error.toString())));
+    }
+  }
+
+  /// Dernier recours quand la session web n'a pas suffi : proposer de la
+  /// renouveler au lieu de renvoyer l'utilisateur sur le site.
   Widget _lockedMediaNotice(Deviation deviation) {
     if (_lockedMedia < 2) return const SizedBox.shrink();
     return Padding(
@@ -380,10 +403,8 @@ class _DetailScreenState extends State<DetailScreen> {
           title: Text(context.t('detail.lockedMedia', {'n': _lockedMedia})),
           subtitle: Text(context.t('detail.lockedMediaHint')),
           trailing: TextButton(
-            onPressed: deviation.url == null
-                ? null
-                : () => _openExternal(deviation.url),
-            child: Text(context.t('action.open')),
+            onPressed: () => _reconnect(deviation),
+            child: Text(context.t('detail.reconnect')),
           ),
         ),
       ),
