@@ -78,6 +78,7 @@ String _stateHtml({
   required List<Map<String, Object?>> additionalMedia,
   Map<String, Object?>? description,
   String? deviationUuid,
+  Map<String, Object?>? mainDeviation,
 }) {
   final state = {
     '@@entities': {
@@ -92,6 +93,7 @@ String _stateHtml({
             },
         },
       },
+      if (mainDeviation != null) 'deviation': {'42': mainDeviation},
     },
   };
   final inner = jsonEncode(state);
@@ -201,5 +203,65 @@ void main() {
     );
 
     expect(parseDeviationUuid(html), uuid);
+  });
+
+  test('lit les vidéos du fichier principal dans l’état de la page', () {
+    final data = parseDeviationPage(
+      _stateHtml(
+        additionalMedia: const [],
+        mainDeviation: {
+          'deviationId': 42,
+          'type': 'film',
+          'isVideo': true,
+          'media': {
+            'baseUri': 'https://img.example/poster.jpg',
+            'prettyName': 'poster',
+            'token': ['tok'],
+            'types': [
+              {
+                't': 'video',
+                'b': 'https://video.example/1080.mp4',
+                'q': '1080p',
+                'w': 1920,
+                'h': 1080,
+              },
+            ],
+          },
+        },
+      ),
+      _parent,
+    );
+
+    expect(data.videos.single.src, 'https://video.example/1080.mp4');
+    expect(data.mainLocked, isFalse);
+  });
+
+  test('signale une vidéo principale verrouillée sans URL de lecture', () {
+    final data = parseDeviationPage(
+      _stateHtml(
+        additionalMedia: const [],
+        mainDeviation: {
+          'deviationId': 42,
+          'type': 'film',
+          'isVideo': true,
+          'media': {
+            'baseUri': 'https://img.example/poster.jpg',
+            'prettyName': 'poster',
+            'types': [
+              {
+                't': 'preview',
+                'c': '/preview.jpg?blur_10',
+                'w': 640,
+                'h': 360,
+              },
+            ],
+          },
+        },
+      ),
+      _parent,
+    );
+
+    expect(data.videos, isEmpty);
+    expect(data.mainLocked, isTrue);
   });
 }

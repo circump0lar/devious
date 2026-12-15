@@ -239,7 +239,7 @@ Deviation? _embeddedDeviation(Object? raw) {
   final thumb = media == null
       ? null
       : buildMediaUrl(media, const ['300W', '375W', 'preview']);
-  final videos = _videos(media, width, height);
+  final videos = videosFromMedia(media, width: width, height: height);
 
   DeviationAuthor? author;
   final rawAuthor = raw['author'];
@@ -296,28 +296,3 @@ int _mediaSize(
   return 0;
 }
 
-List<DeviationVideo> _videos(DeviationMedia? media, int width, int height) {
-  if (media == null) return const [];
-  final formats =
-      media.types
-          .where(
-            (type) =>
-                type.type == 'video' &&
-                type.baseUrl != null &&
-                type.baseUrl!.startsWith('http'),
-          )
-          .toList(growable: false)
-        ..sort((a, b) => (a.width ?? 0).compareTo(b.width ?? 0));
-  if (formats.isEmpty) return const [];
-
-  final best = formats.last;
-  return [
-    DeviationVideo(
-      src: best.baseUrl!,
-      quality: best.quality,
-      width: best.width ?? width,
-      height: best.height ?? height,
-      duration: best.duration ?? 0,
-    ),
-  ];
-}

@@ -90,6 +90,50 @@ void main() {
     expect(captured!.bodyFields.containsKey('folderid'), isFalse);
   });
 
+  test('copyFaveToFolder range un favori sans dossier dans un dossier', () async {
+    http.Request? captured;
+    final api = apiAnswering(
+      {'success': true},
+      onRequest: (request) => captured = request,
+    );
+
+    await api.copyFaveToFolder(
+      'uuid-1',
+      token: 'tok',
+      targetFolderId: 'folder-2',
+    );
+
+    expect(captured!.method, 'POST');
+    expect(
+      captured!.url.path,
+      endsWith('/collections/folders/copy_deviations'),
+    );
+    expect(captured!.bodyFields['target_folderid'], 'folder-2');
+    expect(captured!.bodyFields['deviationids[]'], 'uuid-1');
+  });
+
+  test('deviation demande le contenu mature et lit les vidéos film', () async {
+    var seen = '';
+    final api = apiAnswering(
+      {
+        'deviationid': 'u1',
+        'title': 'Film',
+        'type': 'film',
+        'is_mature': true,
+        'videos': [
+          {'src': 'https://v.example/a.mp4', 'quality': '720p'},
+        ],
+      },
+      onRequest: (request) => seen = request.url.toString(),
+    );
+
+    final deviation = await api.deviation('u1', token: 'tok');
+
+    expect(seen, contains('mature_content=true'));
+    expect(deviation.isVideo, isTrue);
+    expect(deviation.videos.single.src, 'https://v.example/a.mp4');
+  });
+
   test('moveFave poste source, cible et liste des deviations', () async {
     http.Request? captured;
     final api = apiAnswering(
@@ -134,6 +178,7 @@ void main() {
 
     expect(seen, contains('/deviation/metadata'));
     expect(seen, contains('ext_collection=true'));
+    expect(seen, contains('mature_content=true'));
     expect(folders.single.id, 'f1');
     expect(folders.single.name, 'Inspiration');
   });
@@ -410,6 +455,73 @@ void main() {
     expect(data.stack, hasLength(1));
     expect(data.description.isEmpty, isFalse);
     expect(identical(data, second), isTrue);
+  });
+
+  test('pageData recharge la page avec les cookies pour une vidéo masquée', () async {
+    String videoPage({required bool unlocked}) {
+      final state = {
+        '@@entities': {
+          'deviationExtended': {'1': <String, Object?>{}},
+          'deviation': {
+            '1': {
+              'deviationId': 1,
+              'type': 'film',
+              'isVideo': true,
+              'media': {
+                'baseUri': 'https://img.example/poster.jpg',
+                'prettyName': 'poster',
+                'token': ['tok'],
+                'types': [
+                  if (unlocked)
+                    {
+                      't': 'video',
+                      'b': 'https://video.example/b.mp4',
+                      'q': '720p',
+                      'w': 1280,
+                      'h': 720,
+                    }
+                  else
+                    {
+                      't': 'preview',
+                      'c': '/v1/preview.jpg?blur_10',
+                      'w': 640,
+                      'h': 360,
+                    },
+                ],
+              },
+            },
+          },
+        },
+      };
+      final inner = jsonEncode(state);
+      return 'window.__INITIAL_STATE__ = JSON.parse(${jsonEncode(inner)})';
+    }
+
+    final cookieHeaders = <String?>[];
+    final api = DeviantArtApi(
+      webSession: () async => 'auth=secret',
+      client: MockClient((request) async {
+        final cookie = request.headers['cookie'];
+        cookieHeaders.add(cookie);
+        return http.Response.bytes(
+          utf8.encode(videoPage(unlocked: cookie != null)),
+          200,
+        );
+      }),
+    );
+    const deviation = Deviation(
+      id: '1',
+      title: 'Film',
+      type: 'film',
+      url: 'https://www.deviantart.com/x/art/Film-1',
+      isMature: true,
+    );
+
+    final data = await api.pageData(deviation);
+
+    expect(cookieHeaders, [null, 'auth=secret']);
+    expect(data.mainLocked, isFalse);
+    expect(data.videos.single.src, 'https://video.example/b.mp4');
   });
 
   test('pageData débloque les fichiers avec les cookies de session web', () async {

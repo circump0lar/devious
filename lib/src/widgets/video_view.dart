@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
+import '../api.dart';
 import '../i18n.dart';
 import '../media.dart';
 import '../models.dart';
@@ -34,6 +35,9 @@ class _DeviationVideoPlayerState extends State<DeviationVideoPlayer>
   static const _hideDelay = Duration(seconds: 3);
 
   VideoPlayerController? _controller;
+  List<String> _urls = const [];
+  int _urlIndex = 0;
+  int _openId = 0;
   bool _failed = false;
   bool _ready = false;
   bool _playing = false;
@@ -49,6 +53,7 @@ class _DeviationVideoPlayerState extends State<DeviationVideoPlayer>
 
   @override
   void dispose() {
+    _openId++;
     WidgetsBinding.instance.removeObserver(this);
     _hideTimer?.cancel();
     final controller = _controller;
@@ -71,6 +76,10 @@ class _DeviationVideoPlayerState extends State<DeviationVideoPlayer>
   void _onPlaybackChanged() {
     final controller = _controller;
     if (controller == null || !mounted) return;
+    if (controller.value.hasError) {
+      unawaited(_fallbackFrom(controller));
+      return;
+    }
     final playing = controller.value.isPlaying;
     if (playing == _playing) return;
     _playing = playing;
@@ -114,29 +123,76 @@ class _DeviationVideoPlayerState extends State<DeviationVideoPlayer>
   }
 
   Future<void> _open() async {
-    final url = deviationVideoUrl(widget.deviation, small: widget.dataSaver);
-    if (url == null) {
-      setState(() => _failed = true);
+    final id = ++_openId;
+    _urls = deviationVideoUrls(widget.deviation, small: widget.dataSaver);
+    _urlIndex = 0;
+    if (_urls.isEmpty) {
+      if (mounted) setState(() => _failed = true);
       return;
     }
+    await _openNext(id);
+  }
 
-    final controller = VideoPlayerController.networkUrl(Uri.parse(url));
-    _controller = controller;
-    try {
-      await controller.initialize();
-      if (!mounted) {
-        if (identical(_controller, controller)) _controller = null;
-        await controller.dispose();
+  /// Essaie les qualités disponibles les unes après les autres : certains
+  /// fichiers wixmp échouent au démarrage alors qu'une autre qualité passe.
+  Future<void> _openNext(int id) async {
+    while (_urlIndex < _urls.length) {
+      final url = _urls[_urlIndex++];
+      final controller = VideoPlayerController.networkUrl(
+        Uri.parse(url),
+        httpHeaders: const {
+          'User-Agent': userAgent,
+          'Referer': 'https://www.deviantart.com/',
+        },
+      );
+      try {
+        await controller.initialize().timeout(const Duration(seconds: 20));
+        if (!mounted || id != _openId) {
+          await _disposeQuietly(controller);
+          return;
+        }
+        if (controller.value.hasError) {
+          await _disposeQuietly(controller);
+          continue;
+        }
+        controller.addListener(_onPlaybackChanged);
+        _controller = controller;
+        _playing = controller.value.isPlaying;
+        setState(() {
+          _ready = true;
+          _failed = false;
+        });
+        if (widget.autoplay) await controller.play();
+        _scheduleHide();
         return;
+      } on Exception {
+        await _disposeQuietly(controller);
       }
-      controller.addListener(_onPlaybackChanged);
-      _playing = controller.value.isPlaying;
-      setState(() => _ready = true);
-      if (widget.autoplay) await controller.play();
-      _scheduleHide();
+    }
+    if (!mounted || id != _openId) return;
+    setState(() => _failed = true);
+  }
+
+  Future<void> _fallbackFrom(VideoPlayerController failed) async {
+    if (!identical(_controller, failed)) return;
+    final id = _openId;
+    _hideTimer?.cancel();
+    _controller = null;
+    setState(() {
+      _ready = false;
+      _playing = false;
+    });
+    await _disposeQuietly(failed);
+    if (!mounted || id != _openId) return;
+    await _openNext(id);
+  }
+
+  Future<void> _disposeQuietly(VideoPlayerController controller) async {
+    try {
+      controller.removeListener(_onPlaybackChanged);
+      await controller.dispose();
     } on Exception {
-      if (!mounted) return;
-      setState(() => _failed = true);
+      // Le lecteur natif a déjà échoué : rien de plus à libérer.
     }
   }
 

@@ -20,6 +20,60 @@ void main() {
     expect(deviationVideoUrl(deviation, small: true), 'https://cdn/lo.mp4');
   });
 
+  test('une vidéo film lit aussi les formats vidéo de l’objet media', () {
+    final deviation = Deviation.tryParse({
+      'deviationid': 'f1',
+      'title': 'Film',
+      'type': 'film',
+      'is_mature': true,
+      'media': {
+        'baseUri': 'https://img.example/poster.jpg',
+        'prettyName': 'poster',
+        'token': ['tok'],
+        'types': [
+          {'t': 'preview', 'c': '/preview.jpg', 'w': 640, 'h': 360, 'r': 0},
+          {
+            't': 'video',
+            'b': 'https://video.example/720.mp4',
+            'q': '720p',
+            'd': 120,
+            'w': 1280,
+            'h': 720,
+            'f': 1000,
+          },
+        ],
+      },
+    })!;
+
+    expect(deviation.isVideo, isTrue);
+    expect(deviation.videos.single.src, 'https://video.example/720.mp4');
+    expect(deviation.videos.single.quality, '720p');
+    expect(deviationVideoUrl(deviation), 'https://video.example/720.mp4');
+  });
+
+  test('classe les qualités et passe les vieilles URLs http en https', () {
+    final deviation = Deviation.tryParse({
+      'deviationid': 'v2',
+      'title': 'Clip',
+      'type': 'film',
+      'videos': [
+        {'src': 'http://cdn/low.mp4', 'quality': '480p', 'filesize': 10},
+        {'src': 'https://cdn/high.mp4', 'quality': '1080p', 'filesize': 30},
+        {'src': 'https://cdn/mid.mp4', 'quality': '720p', 'filesize': 20},
+      ],
+    })!;
+
+    expect(deviationVideoUrls(deviation), [
+      'https://cdn/high.mp4',
+      'https://cdn/mid.mp4',
+      'https://cdn/low.mp4',
+    ]);
+    expect(
+      deviationVideoUrls(deviation, small: true).first,
+      'https://cdn/low.mp4',
+    );
+  });
+
   test('une deviation image n’est pas marquée vidéo', () {
     final deviation = Deviation.tryParse({
       'deviationid': 'i1',

@@ -58,6 +58,7 @@ class DeviationMediaType {
     this.baseUrl,
     this.quality,
     this.duration,
+    this.filesize,
     this.width,
     this.height,
     this.tokenIndex,
@@ -70,6 +71,7 @@ class DeviationMediaType {
   final String? baseUrl;
   final String? quality;
   final int? duration;
+  final int? filesize;
   final int? width;
   final int? height;
   final int? tokenIndex;
@@ -84,6 +86,7 @@ class DeviationMediaType {
       baseUrl: _string(json['b']),
       quality: _string(json['q']),
       duration: json['d'] is int ? json['d'] as int : null,
+      filesize: json['f'] is int ? json['f'] as int : null,
       width: json['w'] is int ? json['w'] as int : null,
       height: json['h'] is int ? json['h'] as int : null,
       tokenIndex: json['r'] is int ? json['r'] as int : null,
@@ -137,6 +140,7 @@ class DeviationVideo {
     this.width = 0,
     this.height = 0,
     this.duration = 0,
+    this.filesize = 0,
   });
 
   final String src;
@@ -146,6 +150,7 @@ class DeviationVideo {
 
   /// Durée en secondes.
   final int duration;
+  final int filesize;
 
   static DeviationVideo? tryParse(Object? json) {
     if (json is! Map) return null;
@@ -157,8 +162,41 @@ class DeviationVideo {
       width: _int(json['width']),
       height: _int(json['height']),
       duration: _int(json['duration']),
+      filesize: _int(json['filesize']),
     );
   }
+}
+
+/// Formats vidéo portés par l'objet `media` (`types[].t == "video"`).
+///
+/// L'API expose parfois les qualités uniquement ici, sans `videos[]`
+/// (notamment pour certains films matures) : on les convertit en fichiers
+/// lisibles par le lecteur.
+List<DeviationVideo> videosFromMedia(
+  DeviationMedia? media, {
+  int width = 0,
+  int height = 0,
+}) {
+  if (media == null) return const [];
+  final result = <DeviationVideo>[];
+  final seen = <String>{};
+  for (final type in media.types) {
+    if (type.type != 'video') continue;
+    final url = type.baseUrl;
+    if (url == null || !url.startsWith('http')) continue;
+    if (!seen.add(url)) continue;
+    result.add(
+      DeviationVideo(
+        src: url,
+        quality: type.quality,
+        width: type.width ?? width,
+        height: type.height ?? height,
+        duration: type.duration ?? 0,
+        filesize: type.filesize ?? 0,
+      ),
+    );
+  }
+  return result;
 }
 
 class Deviation {
@@ -218,7 +256,35 @@ class Deviation {
   final String? stackId;
 
   /// Une deviation vidéo n'a pas d'image plein format à afficher.
-  bool get isVideo => videos.isNotEmpty || type == 'video';
+  bool get isVideo =>
+      videos.isNotEmpty || type == 'video' || type == 'film';
+
+  /// Copie la deviation avec les fichiers vidéo résolus depuis la page
+  /// publique quand l'API n'a pas fourni d'URL lisible.
+  Deviation withVideos(List<DeviationVideo> videos) => Deviation(
+        id: id,
+        title: title,
+        type: type,
+        url: url,
+        categoryPath: categoryPath,
+        author: author,
+        comments: comments,
+        favourites: favourites,
+        views: views,
+        publishedTime: publishedTime,
+        isMature: isMature,
+        isDownloadable: isDownloadable,
+        isFavourited: isFavourited,
+        excerpt: excerpt,
+        thumbs: thumbs,
+        preview: preview,
+        content: content,
+        socialPreview: socialPreview,
+        media: media,
+        videos: videos,
+        stack: stack,
+        stackId: stackId,
+      );
 
   /// Plusieurs images/vidéos dans la même publication.
   bool get isStack => stack.length > 1;
@@ -245,13 +311,19 @@ class Deviation {
             .whereType<DeviationImage>()
             .toList(growable: false)
         : const <DeviationImage>[];
+    final media = DeviationMedia.tryParse(json['media']);
     final rawVideos = json['videos'];
-    final videos = rawVideos is List
+    final apiVideos = rawVideos is List
         ? rawVideos
             .map(DeviationVideo.tryParse)
             .whereType<DeviationVideo>()
             .toList(growable: false)
         : const <DeviationVideo>[];
+    final videos = <DeviationVideo>[];
+    final seenVideos = <String>{};
+    for (final video in [...apiVideos, ...videosFromMedia(media)]) {
+      if (seenVideos.add(video.src)) videos.add(video);
+    }
     final stack = _parseStack(json['stack']);
     final rawStackId = json['stackid'] ?? json['stack_id'];
 
@@ -274,7 +346,7 @@ class Deviation {
       preview: DeviationImage.tryParse(json['preview']),
       content: DeviationImage.tryParse(json['content']),
       socialPreview: DeviationImage.tryParse(json['social_preview']),
-      media: DeviationMedia.tryParse(json['media']),
+      media: media,
       videos: videos,
       stack: stack,
       stackId: rawStackId is String && rawStackId.isNotEmpty ? rawStackId : null,

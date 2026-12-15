@@ -18,6 +18,7 @@ import '../models.dart';
 import '../vault.dart';
 import '../widgets/cached_image.dart';
 import '../widgets/description_view.dart';
+import '../widgets/favorite_folder_sheet.dart';
 import '../widgets/video_view.dart';
 import 'deviantart_web_screen.dart';
 import 'favorites_screen.dart';
@@ -176,20 +177,14 @@ class _DetailScreenState extends State<DetailScreen> {
     }
   }
 
+  /// Étoile / désétoile : ajoute ou retire directement le favori, sans
+  /// demander de dossier. Le rangement passe par le tiroir à côté.
   Future<void> _toggleFave() async {
     final deviation = _deviation;
     if (deviation == null || _faving || _moving) return;
 
     final scope = AppScope.of(context);
     final messenger = ScaffoldMessenger.of(context);
-
-    String? folderId;
-    if (!_faved) {
-      final folder = await _pickFolder();
-      if (folder == _folderPickerCancelled) return;
-      folderId = folder == _folderPickerNone ? null : folder;
-    }
-
     setState(() => _faving = true);
     try {
       final token = await scope.auth.accessToken();
@@ -202,11 +197,7 @@ class _DetailScreenState extends State<DetailScreen> {
         });
         messenger.showSnackBar(SnackBar(content: Text(context.t('fav.removed'))));
       } else {
-        final total = await scope.api.fave(
-          deviation.id,
-          token: token,
-          folderId: folderId,
-        );
+        final total = await scope.api.fave(deviation.id, token: token);
         if (!mounted) return;
         setState(() {
           _faved = true;
@@ -221,138 +212,22 @@ class _DetailScreenState extends State<DetailScreen> {
     }
   }
 
-  static const _folderPickerCancelled = '__cancel__';
-  static const _folderPickerNone = '__none__';
-
-  /// Renvoie l'id du dossier choisi, `_folderPickerNone` pour « aucun
-  /// dossier », ou `_folderPickerCancelled` si l'utilisateur ferme la feuille
-  /// (fermeture qui ne doit jamais ajouter le favori).
-  Future<String?> _pickFolder() async {
-    final scope = AppScope.of(context);
-    List<FolderSummary> folders = const [];
-    try {
-      final token = await scope.auth.accessToken();
-      folders = await scope.api.collectionFolders(null, token: token);
-    } on Exception {
-      return null;
-    }
-    if (folders.isEmpty || !mounted) return null;
-
-    final result = await showModalBottomSheet<Object?>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
-              child: Text(
-                context.t('detail.folder'),
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.folder_off_outlined),
-              title: Text(context.t('fav.noFolder')),
-              onTap: () => Navigator.of(context).pop<String>(_folderPickerNone),
-            ),
-            for (final folder in folders)
-              ListTile(
-                leading: const Icon(Icons.folder_outlined),
-                title: Text(folder.name),
-                subtitle: folder.size > 0
-                    ? Text(context.t('gallery.workCount', {'n': folder.size}))
-                    : null,
-                onTap: () => Navigator.of(context).pop<String>(folder.id),
-              ),
-          ],
-        ),
-      ),
-    );
-
-    if (result is! String) return _folderPickerCancelled;
-    return result;
-  }
-
-  /// Déplace le favori vers un autre dossier. Le dossier d'origine est lu via
-  /// `/deviation/metadata` (`ext_collection`).
-  Future<void> _moveFave() async {
+  /// Tiroir de dossiers, proposé uniquement quand la deviation est déjà en
+  /// favoris.
+  Future<void> _fileFave() async {
     final deviation = _deviation;
     if (deviation == null || _faving || _moving) return;
 
-    final scope = AppScope.of(context);
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _moving = true);
     try {
-      final token = await scope.auth.accessToken();
-      final current = await scope.api.favouriteFolders(
-        deviation.id,
-        token: token,
+      final folder = await pickFavouriteFolder(
+        context,
+        deviationId: deviation.id,
       );
-      if (!mounted) return;
-      if (current.isEmpty) {
-        messenger.showSnackBar(
-          SnackBar(content: Text(context.t('fav.noFolder'))),
-        );
-        return;
-      }
-
-      final all = await scope.api.collectionFolders(null, token: token);
-      if (!mounted) return;
-      final currentIds = current.map((folder) => folder.id).toSet();
-      final targets = all
-          .where((folder) => !currentIds.contains(folder.id))
-          .toList(growable: false);
-      if (targets.isEmpty) {
-        messenger.showSnackBar(
-          SnackBar(content: Text(context.t('fav.noOtherFolder'))),
-        );
-        return;
-      }
-
-      final target = await showModalBottomSheet<FolderSummary>(
-        context: context,
-        showDragHandle: true,
-        builder: (context) => SafeArea(
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
-                child: Text(
-                  context.t('fav.moveTo'),
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              for (final folder in targets)
-                ListTile(
-                  leading: const Icon(Icons.folder_outlined),
-                  title: Text(folder.name),
-                  subtitle: folder.size > 0
-                      ? Text(
-                          context.t('gallery.workCount', {'n': folder.size}),
-                        )
-                      : null,
-                  onTap: () => Navigator.of(context).pop(folder),
-                ),
-            ],
-          ),
-        ),
-      );
-      if (target == null || !mounted) return;
-
-      await scope.api.moveFave(
-        deviation.id,
-        token: token,
-        sourceFolderId: current.first.id,
-        targetFolderId: target.id,
-      );
-      if (!mounted) return;
+      if (folder == null || !mounted) return;
       messenger.showSnackBar(
-        SnackBar(
-          content: Text(context.t('fav.moved', {'folder': target.name})),
-        ),
+        SnackBar(content: Text(context.t('fav.moved', {'folder': folder}))),
       );
     } on Exception catch (error) {
       messenger.showSnackBar(SnackBar(content: Text(error.toString())));
@@ -452,17 +327,23 @@ class _DetailScreenState extends State<DetailScreen> {
     messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
-  /// La page publique porte les fichiers supplémentaires et la description.
-  /// On la saute en économiseur de données (elle pèse ~1 Mo).
+  /// La page publique porte les fichiers supplémentaires, la description et,
+  /// pour les vidéos matures, les formats de lecture masqués aux anonymes.
+  /// On la saute en économiseur de données sauf s'il manque la vidéo.
   Future<void> _loadExtras(Deviation deviation) async {
     final scope = AppScope.of(context);
-    if (scope.settings.dataSaver) return;
+    final needsVideos = deviation.isVideo && deviation.videos.isEmpty;
+    if (scope.settings.dataSaver && !needsVideos) return;
     try {
       final data = await scope.api.pageData(deviation);
       if (!mounted || _deviation?.id != deviation.id) return;
+      final resolved = needsVideos && data.videos.isNotEmpty
+          ? deviation.withVideos(data.videos)
+          : deviation;
       setState(() {
+        if (!identical(resolved, deviation)) _deviation = resolved;
         if (deviation.stack.length <= 1 && data.stack.isNotEmpty) {
-          _stack = [deviation, ...data.stack];
+          _stack = [resolved, ...data.stack];
           _page = 0;
         }
         _description = data.description.isEmpty ? null : data.description;
@@ -765,14 +646,14 @@ class _DetailScreenState extends State<DetailScreen> {
             if (_faved)
               IconButton(
                 tooltip: context.t('fav.moveTo'),
-                onPressed: _faving || _moving ? null : _moveFave,
+                onPressed: _faving || _moving ? null : _fileFave,
                 icon: _moving
                     ? const SizedBox(
                         width: 18,
                         height: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Icon(Icons.drive_file_move_outlined),
+                    : const Icon(Icons.folder_outlined),
               ),
             IconButton(
               tooltip: _faved ? context.t('detail.unfave') : context.t('detail.fave'),
@@ -783,7 +664,7 @@ class _DetailScreenState extends State<DetailScreen> {
                       height: 18,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : Icon(_faved ? Icons.favorite : Icons.favorite_border),
+                  : Icon(_faved ? Icons.star : Icons.star_border),
             ),
           ],
         ],
@@ -1074,7 +955,7 @@ class _DetailScreenState extends State<DetailScreen> {
     return Row(
       children: [
         _Stat(
-          icon: _faved ? Icons.favorite : Icons.favorite_border,
+          icon: _faved ? Icons.star : Icons.star_border,
           label: formatCount(_favourites ?? deviation.favourites),
           scheme: scheme,
         ),

@@ -12,6 +12,8 @@ class DeviationPageData {
     this.description = Description.empty,
     this.additionalCount = 0,
     this.lockedCount = 0,
+    this.videos = const <DeviationVideo>[],
+    this.mainLocked = false,
   });
 
   final List<Deviation> stack;
@@ -24,8 +26,18 @@ class DeviationPageData {
   /// Entrées floutées faute de session web (deviations matures).
   final int lockedCount;
 
+  /// Formats vidéo du fichier principal lus dans l'état initial de la page.
+  final List<DeviationVideo> videos;
+
+  /// Le fichier principal est réservé aux connectés (souvent une vidéo
+  /// mature) : il faut relire la page avec les cookies de session.
+  final bool mainLocked;
+
   bool get isEmpty =>
-      stack.isEmpty && description.isEmpty && additionalCount == 0;
+      stack.isEmpty &&
+      description.isEmpty &&
+      additionalCount == 0 &&
+      videos.isEmpty;
 }
 
 /// Extrait les fichiers supplémentaires et la description de la page
@@ -51,11 +63,23 @@ DeviationPageData parseDeviationPage(String html, Deviation parent) {
         }
       }
 
+      final main = _mainDeviation(state);
+      final media = main == null ? null : DeviationMedia.tryParse(main['media']);
+      final videos = videosFromMedia(media);
+      final declaredVideo = main != null &&
+          (main['isVideo'] == true ||
+              main['type'] == 'video' ||
+              main['type'] == 'film' ||
+              main['filetype'] == 'video');
+      final mainLocked = declaredVideo && videos.isEmpty;
+
       return DeviationPageData(
         stack: stack,
         description: _description(extended),
         additionalCount: rawMedia is List ? rawMedia.length : 0,
         lockedCount: locked,
+        videos: videos,
+        mainLocked: mainLocked,
       );
     }
   }
@@ -121,6 +145,17 @@ int _stringEnd(String source, int start) {
     if (char == '"') return index;
   }
   return -1;
+}
+
+Map? _mainDeviation(Map<String, dynamic> state) {
+  final entities = state['@@entities'];
+  if (entities is! Map) return null;
+  final deviations = entities['deviation'];
+  if (deviations is! Map) return null;
+  for (final value in deviations.values) {
+    if (value is Map) return value;
+  }
+  return null;
 }
 
 Map? _extendedDeviation(Map<String, dynamic> state) {
@@ -238,23 +273,7 @@ Deviation? _fromAdditional(Object? raw, Deviation parent, int index) {
   final width = raw['width'] is int ? raw['width'] as int : 0;
   final height = raw['height'] is int ? raw['height'] as int : 0;
 
-  final videoFormats =
-      media.types
-      .where((type) => type.baseUrl != null && type.type == 'video')
-      .toList(growable: false)
-    ..sort((a, b) => (a.width ?? 0).compareTo(b.width ?? 0));
-
-  final videos = videoFormats.isEmpty
-      ? const <DeviationVideo>[]
-      : <DeviationVideo>[
-          DeviationVideo(
-            src: videoFormats.last.baseUrl!,
-            quality: videoFormats.last.quality,
-            width: videoFormats.last.width ?? width,
-            height: videoFormats.last.height ?? height,
-            duration: videoFormats.last.duration ?? 0,
-          ),
-        ];
+  final videos = videosFromMedia(media, width: width, height: height);
 
   // Une partie des publications n'expose que des aperçus floutés aux clients
   // anonymes (transformation `blur_N`). Mieux vaut ne pas montrer de pile du

@@ -318,6 +318,7 @@ class DeviantArtApi {
       {
         'deviationids[]': deviationId,
         'ext_collection': 'true',
+        'mature_content': 'true',
       },
       token,
     );
@@ -339,6 +340,22 @@ class DeviantArtApi {
       '/collections/folders/move_deviations',
       {
         'source_folderid': sourceFolderId,
+        'target_folderid': targetFolderId,
+        'deviationids[]': deviationId,
+      },
+      token,
+    );
+  }
+
+  /// Range un favori encore sans dossier dans un dossier de collection.
+  Future<void> copyFaveToFolder(
+    String deviationId, {
+    required String token,
+    required String targetFolderId,
+  }) async {
+    await _post(
+      '/collections/folders/copy_deviations',
+      {
         'target_folderid': targetFolderId,
         'deviationids[]': deviationId,
       },
@@ -381,10 +398,14 @@ class DeviantArtApi {
 
   // --- deviation ----------------------------------------------------------
 
-  Future<Deviation> deviation(String id, {required String token}) async {
+  Future<Deviation> deviation(
+    String id, {
+    required String token,
+    bool mature = true,
+  }) async {
     final payload = await _get(
       '/deviation/${Uri.encodeComponent(id)}',
-      const {},
+      {'mature_content': mature ? 'true' : 'false'},
       token,
     );
     final deviation = Deviation.tryParse(payload);
@@ -412,7 +433,8 @@ class DeviantArtApi {
     if (anonymousHtml == null) return const DeviationPageData();
 
     var data = parseDeviationPage(anonymousHtml, deviation);
-    if ((data.lockedCount > 0 || data.isEmpty) && _sessionProvider != null) {
+    if ((data.lockedCount > 0 || data.mainLocked || data.isEmpty) &&
+        _sessionProvider != null) {
       final cookies = await _readWebSession();
       if (cookies != null) {
         final authenticatedHtml = await _fetchPage(pageUrl, cookies: cookies);
@@ -423,6 +445,8 @@ class DeviantArtApi {
           );
           if (authenticated.stack.length > data.stack.length ||
               authenticated.lockedCount < data.lockedCount ||
+              authenticated.videos.length > data.videos.length ||
+              (data.mainLocked && !authenticated.mainLocked) ||
               (data.isEmpty && !authenticated.isEmpty)) {
             data = authenticated;
           }
@@ -432,7 +456,9 @@ class DeviantArtApi {
 
     // Une page encore verrouillée n'est pas mise en cache : après une
     // reconnexion, la même deviation doit pouvoir être relue avec les cookies.
-    if (!data.isEmpty && data.lockedCount == 0) _pages[deviation.id] = data;
+    if (!data.isEmpty && data.lockedCount == 0 && !data.mainLocked) {
+      _pages[deviation.id] = data;
+    }
     return data;
   }
 
