@@ -7,6 +7,7 @@ import 'src/api.dart';
 import 'src/app_scope.dart';
 import 'src/auth.dart';
 import 'src/i18n.dart';
+import 'src/lock.dart';
 import 'src/privacy.dart';
 import 'src/screens/home_shell.dart';
 import 'src/screens/login_screen.dart';
@@ -29,7 +30,8 @@ class DeviousApp extends StatefulWidget {
   State<DeviousApp> createState() => _DeviousAppState();
 }
 
-class _DeviousAppState extends State<DeviousApp> {
+class _DeviousAppState extends State<DeviousApp> with WidgetsBindingObserver {
+  bool _unlocked = false;
   late final DeviantArtApi _api = DeviantArtApi(
     webSession: () => _auth.webSessionCookies(),
   );
@@ -38,6 +40,7 @@ class _DeviousAppState extends State<DeviousApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _auth.restore();
     unawaited(VaultStore.instance.warmUp());
     _syncPrivacy();
@@ -45,7 +48,15 @@ class _DeviousAppState extends State<DeviousApp> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused && widget.settings.appLock) {
+      if (_unlocked) setState(() => _unlocked = false);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.settings.removeListener(_syncPrivacy);
     _auth.dispose();
     _api.dispose();
@@ -107,11 +118,15 @@ class _DeviousAppState extends State<DeviousApp> {
                     enabled: settings.privacyMode,
                     child: child ?? const SizedBox.shrink(),
                   ),
-                  home: switch (_auth.status) {
-                    AuthStatus.loading => const SplashScreen(),
-                    AuthStatus.signedOut => const LoginScreen(),
-                    AuthStatus.signedIn => const HomeShell(),
-                  },
+                  home: settings.appLock && !_unlocked
+                      ? LockScreen(
+                          onUnlocked: () => setState(() => _unlocked = true),
+                        )
+                      : switch (_auth.status) {
+                          AuthStatus.loading => const SplashScreen(),
+                          AuthStatus.signedOut => const LoginScreen(),
+                          AuthStatus.signedIn => const HomeShell(),
+                        },
                 );
               },
             ),

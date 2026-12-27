@@ -20,9 +20,9 @@ enum FeedSection {
 
 enum TypeFilter {
   all('filter.all', null),
-  art('filter.image', {'image', 'gif', 'flash'}),
-  literature('filter.literature', {'literature'}),
-  journal('filter.journal', {'journal', 'status'});
+  image('filter.image', {'image', 'gif', 'flash', 'photography', 'digitalart', 'traditional', 'mixed', 'fractal', '3d'}),
+  video('filter.video', {'video', 'film'}),
+  text('filter.text', {'literature', 'journal', 'status'});
 
   const TypeFilter(this.labelKey, this.types);
 
@@ -32,9 +32,25 @@ enum TypeFilter {
   bool matches(Deviation deviation) {
     final types = this.types;
     if (types == null) return true;
-    final type = deviation.type;
-    if (type == null) return types.contains('image');
-    return types.contains(type);
+    final type = deviation.type?.toLowerCase();
+    if (type == null) {
+      if (types.contains('video') && deviation.isVideo) return true;
+      // Sans type explicite, on considère comme image (cas le plus courant).
+      return types.contains('image') ||
+          types.contains('photography') ||
+          types.contains('digitalart');
+    }
+    if (types.contains(type)) return true;
+    // Les vidéos peuvent être marquées film/video, ou porter des fichiers
+    // vidéo sans type explicite.
+    if (types.contains('video') && (type == 'film' || type == 'video' || deviation.isVideo)) {
+      return true;
+    }
+    // Le filtre "images" doit garder les deviations visuelles classiques.
+    if (types.contains('image') && !const {'literature', 'journal', 'status', 'video', 'film'}.contains(type)) {
+      return true;
+    }
+    return false;
   }
 }
 

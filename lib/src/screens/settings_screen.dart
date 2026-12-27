@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_scope.dart';
 import '../i18n.dart';
+import '../lock.dart';
 import '../settings.dart';
 import '../widgets/cached_image.dart';
 import 'about_screen.dart';
@@ -162,6 +163,22 @@ class SettingsScreen extends StatelessWidget {
             value: settings.privacyMode,
             onChanged: settings.setPrivacyMode,
           ),
+          SwitchListTile(
+            title: Text(context.t('lock.enabled')),
+            subtitle: Text(context.t('lock.hint')),
+            value: settings.appLock,
+            onChanged: (value) async {
+              if (value) {
+                final pin = await _askPin(context);
+                if (pin == null) return;
+                await const PinStore().setPin(pin);
+                settings.setAppLock(true);
+              } else {
+                await const PinStore().clear();
+                settings.setAppLock(false);
+              }
+            },
+          ),
           ListTile(
             leading: const Icon(Icons.lock_outline),
             title: Text(context.t('settings.vault')),
@@ -299,6 +316,42 @@ class _CacheTileState extends State<_CacheTile> {
       },
     );
   }
+}
+
+Future<String?> _askPin(BuildContext context) async {
+  final controller = TextEditingController();
+  final result = await showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(context.t('lock.set')),
+      content: TextField(
+        controller: controller,
+        obscureText: true,
+        keyboardType: TextInputType.number,
+        autofocus: true,
+        decoration: InputDecoration(
+          labelText: context.t('lock.pin'),
+          border: const OutlineInputBorder(),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(context.t('action.cancel')),
+        ),
+        FilledButton(
+          onPressed: () {
+            final pin = controller.text.trim();
+            if (pin.length < 4) return;
+            Navigator.of(context).pop(pin);
+          },
+          child: Text(context.t('action.confirm')),
+        ),
+      ],
+    ),
+  );
+  controller.dispose();
+  return result;
 }
 
 class _Section extends StatelessWidget {

@@ -67,6 +67,8 @@ class AppSettings extends ChangeNotifier {
   /// Masque le contenu de l'app dans le sélecteur d'applications.
   bool get privacyMode => _data['privacy'] == true;
 
+  bool get appLock => _data['appLock'] == true;
+
   int get gridColumns {
     final value = _data['gridColumns'];
     if (value is int && value >= 2 && value <= 4) return value;
@@ -130,6 +132,8 @@ class AppSettings extends ChangeNotifier {
   void setAmoled(bool value) => _write('amoled', value);
 
   void setPrivacyMode(bool value) => _write('privacy', value);
+
+  void setAppLock(bool value) => _write('appLock', value);
 
   void setGridColumns(int value) => _write('gridColumns', value.clamp(2, 4));
 

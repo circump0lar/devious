@@ -181,6 +181,25 @@ class DeviantArtApi {
         mature: mature,
       );
 
+  /// Recherche de deviations par mot-clé (endpoint `/browse/home?q=`).
+  Future<DeviationPage> searchDeviations(
+    String query, {
+    required String token,
+    int offset = 0,
+    int limit = 24,
+    bool mature = false,
+  }) async {
+    final payload = await _get(
+      '/browse/home',
+      {
+        'q': query,
+        ..._paging(offset, limit, mature: mature),
+      },
+      token,
+    );
+    return _page(payload);
+  }
+
   Future<DeviationPage> browseTag(
     String tag, {
     required String token,

@@ -7,6 +7,7 @@ import 'favorites_screen.dart';
 import 'feed_screen.dart';
 import 'gallery_screen.dart';
 import 'notifications_screen.dart';
+import 'deviation_search_screen.dart';
 import 'profile_screen.dart';
 import 'settings_screen.dart';
 import 'subscriptions_screen.dart';
@@ -199,6 +200,11 @@ class _AppDrawer extends StatelessWidget {
               leading: const Icon(Icons.person_search_outlined),
               title: Text(context.t('nav.search')),
               onTap: () => onPush(const UserSearchScreen()),
+            ),
+            ListTile(
+              leading: const Icon(Icons.image_search_outlined),
+              title: Text(context.t('search.artTitle')),
+              onTap: () => onPush(const DeviationSearchScreen()),
             ),
             ListTile(
               leading: const Icon(Icons.lock_outline),

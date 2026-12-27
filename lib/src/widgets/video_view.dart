@@ -19,12 +19,17 @@ class DeviationVideoPlayer extends StatefulWidget {
     this.dataSaver = false,
     this.autoplay = false,
     this.allowFullscreen = true,
+    this.initialPosition,
   });
 
   final Deviation deviation;
   final bool dataSaver;
   final bool autoplay;
   final bool allowFullscreen;
+
+  /// Position de départ (utilisée pour conserver la position lors du passage
+  /// en plein écran, au lieu de repartir du début).
+  final Duration? initialPosition;
 
   @override
   State<DeviationVideoPlayer> createState() => _DeviationVideoPlayerState();
@@ -157,6 +162,9 @@ class _DeviationVideoPlayerState extends State<DeviationVideoPlayer>
         }
         controller.addListener(_onPlaybackChanged);
         _controller = controller;
+        if (widget.initialPosition != null) {
+          await controller.seekTo(widget.initialPosition!);
+        }
         _playing = controller.value.isPlaying;
         setState(() {
           _ready = true;
@@ -216,6 +224,7 @@ class _DeviationVideoPlayerState extends State<DeviationVideoPlayer>
     final controller = _controller;
     if (controller == null || !widget.allowFullscreen) return;
     final wasPlaying = controller.value.isPlaying;
+    final position = controller.value.position;
     await controller.pause();
     if (!mounted) return;
     await Navigator.of(context).push(
@@ -224,6 +233,7 @@ class _DeviationVideoPlayerState extends State<DeviationVideoPlayer>
           deviation: widget.deviation,
           autoplay: wasPlaying,
           dataSaver: widget.dataSaver,
+          initialPosition: position,
         ),
       ),
     );
@@ -425,11 +435,13 @@ class VideoFullscreenPage extends StatefulWidget {
     required this.deviation,
     this.autoplay = true,
     this.dataSaver = false,
+    this.initialPosition,
   });
 
   final Deviation deviation;
   final bool autoplay;
   final bool dataSaver;
+  final Duration? initialPosition;
 
   @override
   State<VideoFullscreenPage> createState() => _VideoFullscreenPageState();
@@ -467,6 +479,7 @@ class _VideoFullscreenPageState extends State<VideoFullscreenPage> {
                 autoplay: widget.autoplay,
                 dataSaver: widget.dataSaver,
                 allowFullscreen: false,
+                initialPosition: widget.initialPosition,
               ),
             ),
           ),
