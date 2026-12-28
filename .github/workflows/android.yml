@@ -81,7 +81,9 @@ jobs:
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         run: |
           APP_VERSION="$(grep '^version:' pubspec.yaml | cut -d' ' -f2 | cut -d'+' -f1)"
+          BUILD_NAME="${APP_VERSION}+${BUILD_NUMBER}"
           flutter build apk --release \
+            --build-name="$BUILD_NAME" \
             --build-number="$BUILD_NUMBER" \
             --dart-define=APP_VERSION="$APP_VERSION" \
             --dart-define=DEVIANTART_CLIENT_ID="$CLIENT_ID"
@@ -125,12 +127,27 @@ jobs:
             fi
             echo
           } > release-notes.md
+      - name: Compute release tag
+        id: release_tag
+        env:
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          APP_VERSION="$(grep '^version:' pubspec.yaml | cut -d' ' -f2 | cut -d'+' -f1)"
+          if echo "$GITHUB_REF" | grep -q '^refs/tags/v'; then
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+            echo "name=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=v${APP_VERSION}+${RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+            echo "name=Devious ${APP_VERSION}+${RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          fi
       - uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('build-{0}', github.run_number) }}
-          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('Devious build {0}', github.run_number) }}
+          tag_name: ${{ steps.release_tag.outputs.tag }}
+          name: ${{ steps.release_tag.outputs.name }}
           files: dist/*.apk
           body_path: release-notes.md
           fail_on_unmatched_files: true
           generate_release_notes: true
-          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') || contains(github.ref_name, '-') }}
+          prerelease: ${{ startsWith(github.ref, 'refs/tags/') && contains(github.ref_name, '-') }}
