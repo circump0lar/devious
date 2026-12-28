@@ -6,7 +6,7 @@ import '../i18n.dart';
 
 const appVersion = String.fromEnvironment(
   'APP_VERSION',
-  defaultValue: '1.2.4',
+  defaultValue: '1.2.5',
 );
 const repositoryUrl = 'https://github.com/circump0lar/devious';
 
